@@ -2,14 +2,12 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function say(id, text, type) { $(id).textContent = text; $(id).className = 'notice ' + (type || ''); }
 async function api(body) {
-  if (!API_URL.startsWith('https://')) throw new Error('Setup not finished: add your Web App URL in config.js.');
   let data;
   try {
-    // text/plain avoids a CORS preflight, which Apps Script cannot answer
-    const res = await fetch(API_URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body)});
+    const res = await fetch('/api/attendance', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
     data = await res.json();
   } catch (e) { throw new Error('Network problem. Check your data connection and try again.'); }
-  if (!data.ok) throw new Error(data.error);
+  if (!data.ok) { const err = new Error(data.error || 'Something went wrong. Please try again.'); err.signedOut = data.signedOut; throw err; }
   return data;
 }
 // Watches GPS for up to 15s and keeps the most accurate reading.

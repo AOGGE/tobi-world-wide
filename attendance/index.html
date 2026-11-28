@@ -6,7 +6,7 @@
 <div class="card"><h2>Open attendance</h2><label>Select your class<select id="session"></select></label><label id="codeBox" class="hidden">Class code (shown by your class rep)<input id="code" inputmode="numeric" maxlength="4"></label><button id="checkin" disabled>Verify location & check in</button><button id="refresh" class="soft">Refresh</button><div id="msg" class="notice">Loading classes…</div></div>
 <div class="card"><h2>My attendance</h2><div class="metrics"><div><b id="count">0</b>Attended</div><div><b id="rate">—</b>Rate</div><div><b id="late">0</b>Late</div></div></div>
 <footer>TOBI WORLD WIDE EDUCATIONAL CONSULTANT · Attendance Marks</footer></main>
-<script src="/attendance/config.js"></script><script src="/attendance/common.js"></script>
+<script src="/attendance/common.js"></script>
 <script>
 let sessions = [], busy = false;
 const store = {get:k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set:(k,v) => { try { localStorage.setItem(k,v); } catch (e) {} }};

@@ -888,6 +888,10 @@ const features = require('./features')({
   rateLimited, tokenHash, hashPassword, verifyPassword, parseSubjects, runNewsDesk
 });
 
+const handleAttendance = require('./attendance-api')({
+  dbRows, withTransaction, sendJson, parseBody, tokenHash, hashPassword, verifyPassword
+});
+
 function routeTable() {
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -905,6 +909,7 @@ function routeTable() {
     }
 
     try {
+      if (await handleAttendance(req, res, pathname)) return;
       if (await features.handle(req, res, pathname, searchParams)) return;
 
       if (pathname === '/api/health') {
@@ -1716,7 +1721,7 @@ function routeTable() {
       // Attendance Marks: static pages kept in ./attendance
       const ATTENDANCE_FILES = {
         '/attendance': 'index.html', '/attendance/': 'index.html', '/attendance/staff.html': 'staff.html', '/attendance/staff': 'staff.html',
-        '/attendance/style.css': 'style.css', '/attendance/common.js': 'common.js', '/attendance/config.js': 'config.js'
+        '/attendance/style.css': 'style.css', '/attendance/common.js': 'common.js'
       };
       if (Object.prototype.hasOwnProperty.call(ATTENDANCE_FILES, pathname) && (req.method === 'GET' || req.method === 'HEAD')) {
         const name = ATTENDANCE_FILES[pathname];

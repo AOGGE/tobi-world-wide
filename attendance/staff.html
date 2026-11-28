@@ -1,9 +1,10 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102544"><meta name="robots" content="noindex,nofollow"><title>Staff — Attendance Marks</title><link rel="stylesheet" href="/attendance/style.css"></head>
 <body><main class="shell"><header class="brand"><div class="mark">T</div><div><strong>TOBI WORLD WIDE EDUCATIONAL CONSULTANT</strong><small>ATTENDANCE MARKS</small></div></header>
-<div class="card" id="loginCard"><h2>Staff sign in</h2><form id="loginForm"><label>Passcode<input id="key" type="password" required autocomplete="current-password"></label><button>Sign in</button></form><div id="loginMsg" class="notice">For administrators and class representatives only.</div></div>
+<div class="card" id="loginCard"><h2>Staff sign in</h2><form id="loginForm"><label>Admin username (class rep: leave empty)<input id="username" autocomplete="username" autocapitalize="none"></label><label>Password or class rep passcode<input id="password" type="password" required autocomplete="current-password"></label><button>Sign in</button></form><div id="loginMsg" class="notice">For administrators and class representatives only.</div></div>
 <div id="panel" class="hidden">
 <div class="card"><button id="refresh" class="soft">Refresh</button><button id="logout" class="soft">Sign out</button><div id="msg" class="notice"></div></div>
+<div class="card hidden" id="repCard"><h2>Class rep passcode</h2><p class="muted">Create or change the passcode your class rep signs in with (at least 8 characters).</p><label>New passcode<input id="repPass" autocomplete="off" autocapitalize="none" maxlength="100"></label><button id="setRep">Save passcode</button></div>
 <div class="card"><h2>Start attendance</h2>
 <label>University<input id="institution"></label><label>Faculty<input id="faculty"></label><label>Department<input id="department"></label>
 <label>Level<select id="level"><option>100 Level</option><option>200 Level</option><option>300 Level</option><option>400 Level</option><option>500 Level</option><option>Postgraduate</option><option>Other</option></select></label>
@@ -19,9 +20,9 @@
 <div class="card"><h2>Attendance register</h2><button id="csv">Export CSV</button><div class="wrap"><table id="records"></table></div></div>
 </div>
 <footer>TOBI WORLD WIDE EDUCATIONAL CONSULTANT · Attendance Marks</footer></main>
-<script src="/attendance/config.js"></script><script src="/attendance/common.js"></script>
+<script src="/attendance/common.js"></script>
 <script>
-let key = '', role = '', data = {sessions:[], records:[], roster:[]};
+let token = '', role = '', data = {sessions:[], records:[], roster:[]};
 const FIELDS = ['institution','faculty','department','level','className','course','venue','lat','lng','radius','duration','lateAfter'];
 const when = d => new Date(d).toLocaleString();
 function render() {
@@ -32,21 +33,23 @@ function render() {
   $('roster').innerHTML = data.roster.map((r,i) => `<tr><td>${esc(r.className)}</td><td>${esc(r.name)}</td><td>${esc(r.matric)}</td><td>${role === 'admin' ? `<button class="danger" data-remove="${i}">Remove</button>` : ''}</td></tr>`).join('');
   $('records').innerHTML = '<tr><th>Date</th><th>Class</th><th>Course</th><th>Student</th><th>Matric</th><th>Status</th><th>Method</th></tr>' + data.records.slice().reverse().map(r => `<tr>${[when(r.date), r.className, r.course, r.name, r.matric, r.status, r.method].map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('');
 }
-async function load() { data = await api({action:'dashboard', key}); render(); }
+async function load() { data = await api({action:'dashboard', token}); render(); }
 async function run(body, success) {
-  try { say('msg', 'Please wait…'); if (body) await api({...body, key}); await load(); say('msg', success, 'good'); }
-  catch (e) { say('msg', e.message, 'bad'); }
+  try { say('msg', 'Please wait…'); if (body) await api({...body, token}); await load(); say('msg', success, 'good'); }
+  catch (e) { if (e.signedOut) { alert(e.message); return location.reload(); } say('msg', e.message, 'bad'); }
   $('msg').scrollIntoView({block:'nearest'});
 }
 $('loginForm').onsubmit = async ev => {
   ev.preventDefault();
   try {
-    say('loginMsg', 'Checking…'); key = $('key').value.trim();
-    role = (await api({action:'login', key})).role; await load(); render();
+    say('loginMsg', 'Checking…');
+    ({token, role} = await api({action:'login', username:$('username').value.trim(), password:$('password').value}));
+    $('password').value = ''; await load(); $('repCard').classList.toggle('hidden', role !== 'admin');
     $('loginCard').classList.add('hidden'); $('panel').classList.remove('hidden');
     say('msg', 'Signed in as ' + (role === 'admin' ? 'administrator.' : 'class representative.'), 'good');
-  } catch (e) { key = ''; say('loginMsg', e.message, 'bad'); }
+  } catch (e) { token = ''; say('loginMsg', e.message, 'bad'); }
 };
+$('setRep').onclick = () => run({action:'setRepPasscode', passcode:$('repPass').value}, 'Class rep passcode saved.');
 $('logout').onclick = () => location.reload();
 $('refresh').onclick = () => run(null, 'Updated.');
 $('locate').onclick = async () => {
