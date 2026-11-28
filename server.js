@@ -1713,6 +1713,20 @@ function routeTable() {
         }
       }
 
+      // Attendance Marks: static pages kept in ./attendance
+      const ATTENDANCE_FILES = {
+        '/attendance': 'index.html', '/attendance/': 'index.html', '/attendance/staff.html': 'staff.html', '/attendance/staff': 'staff.html',
+        '/attendance/style.css': 'style.css', '/attendance/common.js': 'common.js', '/attendance/config.js': 'config.js'
+      };
+      if (Object.prototype.hasOwnProperty.call(ATTENDANCE_FILES, pathname) && (req.method === 'GET' || req.method === 'HEAD')) {
+        const name = ATTENDANCE_FILES[pathname];
+        const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8' };
+        const body = fs.readFileSync(path.join(__dirname, 'attendance', name));
+        res.writeHead(200, { 'Content-Type': types[path.extname(name)], 'Cache-Control': 'no-cache' });
+        res.end(req.method === 'HEAD' ? undefined : body);
+        return;
+      }
+
       if (pathname === '/' || pathname === '/index.html') {
         const file = fs.existsSync(FRONTEND_FILE) ? FRONTEND_FILE : path.join(__dirname, 'index.html');
         if (fs.existsSync(file)) {

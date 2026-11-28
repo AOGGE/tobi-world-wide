@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102544"><title>Attendance Check-in — TOBI WORLD WIDE</title><link rel="stylesheet" href="/attendance/style.css"></head>
+<body><main class="shell"><header class="brand"><div class="mark">T</div><div><strong>TOBI WORLD WIDE EDUCATIONAL CONSULTANT</strong><small>ATTENDANCE MARKS</small></div></header>
+<section class="hero"><h1>Class check-in</h1><p>Enter your details while inside the lecture building.</p></section>
+<div class="card"><h2>Your details</h2><label>Full name<input id="name" autocomplete="name" maxlength="80"></label><label>Matric number<input id="matric" placeholder="e.g. 25/77JF045" autocomplete="off" maxlength="30"></label></div>
+<div class="card"><h2>Open attendance</h2><label>Select your class<select id="session"></select></label><label id="codeBox" class="hidden">Class code (shown by your class rep)<input id="code" inputmode="numeric" maxlength="4"></label><button id="checkin" disabled>Verify location & check in</button><button id="refresh" class="soft">Refresh</button><div id="msg" class="notice">Loading classes…</div></div>
+<div class="card"><h2>My attendance</h2><div class="metrics"><div><b id="count">0</b>Attended</div><div><b id="rate">—</b>Rate</div><div><b id="late">0</b>Late</div></div></div>
+<footer>TOBI WORLD WIDE EDUCATIONAL CONSULTANT · Attendance Marks</footer></main>
+<script src="/attendance/config.js"></script><script src="/attendance/common.js"></script>
+<script>
+let sessions = [], busy = false;
+const store = {get:k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set:(k,v) => { try { localStorage.setItem(k,v); } catch (e) {} }};
+let device = store.get('am_device');
+if (!device) { device = Date.now().toString(36) + Math.random().toString(36).slice(2); store.set('am_device', device); }
+$('name').value = store.get('am_name') || ''; $('matric').value = store.get('am_matric') || '';
+function pick() { const s = sessions.find(x => x.id === $('session').value); $('codeBox').classList.toggle('hidden', !s?.needsCode); }
+async function load() {
+  try {
+    const keep = $('session').value;
+    sessions = (await api({action:'sessions'})).sessions;
+    $('session').innerHTML = sessions.map(s => `<option value="${esc(s.id)}">${esc([s.className, s.course, s.venue].join(' · '))}</option>`).join('') || '<option value="">No open attendance</option>';
+    if (sessions.some(s => s.id === keep)) $('session').value = keep;
+    $('checkin').disabled = !sessions.length; pick();
+    say('msg', sessions.length ? 'Allow location access when your browser asks.' : 'No class is taking attendance right now.');
+  } catch (e) { say('msg', e.message, 'bad'); }
+}
+async function summary() {
+  const matric = $('matric').value.trim(); if (!matric) return;
+  try { const d = await api({action:'mine', matric, device}); $('count').textContent = d.count; $('late').textContent = d.late; $('rate').textContent = d.rate === null ? '—' : d.rate + '%'; } catch (e) {}
+}
+$('session').onchange = pick; $('refresh').onclick = load;
+$('checkin').onclick = async () => {
+  if (busy) return;
+  const name = $('name').value.trim(), matric = $('matric').value.trim().toUpperCase(), sessionId = $('session').value;
+  if (!name || !matric) return say('msg', 'Enter your full name and matric number.', 'bad');
+  store.set('am_name', name); store.set('am_matric', matric);
+  busy = true; $('checkin').disabled = true;
+  try {
+    say('msg', 'Finding your location… keep this page open (up to 15 seconds).');
+    const loc = await bestLocation();
+    say('msg', 'Submitting…');
+    const d = await api({action:'checkin', sessionId, name, matric, device, code:$('code').value, ...loc});
+    say('msg', d.already ? 'You have already checked in for this class.' : `Check-in successful. You are marked ${d.status.toLowerCase()}.`, 'good');
+    summary();
+  } catch (e) { say('msg', e.message, 'bad'); }
+  busy = false; $('checkin').disabled = false;
+};
+load(); summary();
+</script></body></html>

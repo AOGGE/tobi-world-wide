@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102544"><meta name="robots" content="noindex,nofollow"><title>Staff — Attendance Marks</title><link rel="stylesheet" href="/attendance/style.css"></head>
+<body><main class="shell"><header class="brand"><div class="mark">T</div><div><strong>TOBI WORLD WIDE EDUCATIONAL CONSULTANT</strong><small>ATTENDANCE MARKS</small></div></header>
+<div class="card" id="loginCard"><h2>Staff sign in</h2><form id="loginForm"><label>Passcode<input id="key" type="password" required autocomplete="current-password"></label><button>Sign in</button></form><div id="loginMsg" class="notice">For administrators and class representatives only.</div></div>
+<div id="panel" class="hidden">
+<div class="card"><button id="refresh" class="soft">Refresh</button><button id="logout" class="soft">Sign out</button><div id="msg" class="notice"></div></div>
+<div class="card"><h2>Start attendance</h2>
+<label>University<input id="institution"></label><label>Faculty<input id="faculty"></label><label>Department<input id="department"></label>
+<label>Level<select id="level"><option>100 Level</option><option>200 Level</option><option>300 Level</option><option>400 Level</option><option>500 Level</option><option>Postgraduate</option><option>Other</option></select></label>
+<label>Class name (use the same spelling every time)<input id="className" placeholder="e.g. Social Work 100L"></label><label>Course / lecture title<input id="course"></label><label>Venue / building<input id="venue"></label>
+<button id="locate" class="soft">Capture this building's location</button>
+<label>Latitude<input id="lat" inputmode="decimal"></label><label>Longitude<input id="lng" inputmode="decimal"></label>
+<label>Building radius in metres<input id="radius" type="number" value="80" min="20" max="1000"></label>
+<label>Duration (minutes)<input id="duration" type="number" value="30" min="5" max="240"></label><label>Late after (minutes)<input id="lateAfter" type="number" value="10" min="0" max="240"></label>
+<label><input id="useCode" type="checkbox" checked>Require a 4-digit class code</label><button id="start">Start session</button></div>
+<div class="card"><h2>Open sessions</h2><div id="sessions"></div></div>
+<div class="card"><h2>Manual mark (if a phone's GPS fails)</h2><label>Session<select id="manualSession"></select></label><label>Student name<input id="manualName"></label><label>Matric number<input id="manualMatric"></label><button id="manual">Mark present</button></div>
+<div class="card"><h2>Class roster</h2><p class="muted">Optional. Once a class has a roster, only those matric numbers can check in.</p><label>Class name<input id="rosterClass"></label><label>Student name<input id="rosterName"></label><label>Matric number<input id="rosterMatric"></label><button id="addStudent">Add student</button><button id="rosterCsv" class="soft">Download CSV</button><div class="wrap"><table id="roster"></table></div></div>
+<div class="card"><h2>Attendance register</h2><button id="csv">Export CSV</button><div class="wrap"><table id="records"></table></div></div>
+</div>
+<footer>TOBI WORLD WIDE EDUCATIONAL CONSULTANT · Attendance Marks</footer></main>
+<script src="/attendance/config.js"></script><script src="/attendance/common.js"></script>
+<script>
+let key = '', role = '', data = {sessions:[], records:[], roster:[]};
+const FIELDS = ['institution','faculty','department','level','className','course','venue','lat','lng','radius','duration','lateAfter'];
+const when = d => new Date(d).toLocaleString();
+function render() {
+  $('sessions').innerHTML = data.sessions.map(s => `<div class="session"><strong>${esc(s.className)} · ${esc(s.course)}</strong><br>${esc(s.venue)} · ${esc(s.radius)}m · ends ${esc(when(s.endsAt))}<br>${s.code ? `Class code: <span class="code">${esc(s.code)}</span><br>` : ''}<b>${data.records.filter(r => r.sessionId === s.id).length}</b> checked in<br><button class="danger" data-close="${esc(s.id)}">Close session</button></div>`).join('') || '<p class="muted">No open session.</p>';
+  const keep = $('manualSession').value;
+  $('manualSession').innerHTML = data.sessions.map(s => `<option value="${esc(s.id)}">${esc(s.className + ' · ' + s.course)}</option>`).join('');
+  if (data.sessions.some(s => s.id === keep)) $('manualSession').value = keep;
+  $('roster').innerHTML = data.roster.map((r,i) => `<tr><td>${esc(r.className)}</td><td>${esc(r.name)}</td><td>${esc(r.matric)}</td><td>${role === 'admin' ? `<button class="danger" data-remove="${i}">Remove</button>` : ''}</td></tr>`).join('');
+  $('records').innerHTML = '<tr><th>Date</th><th>Class</th><th>Course</th><th>Student</th><th>Matric</th><th>Status</th><th>Method</th></tr>' + data.records.slice().reverse().map(r => `<tr>${[when(r.date), r.className, r.course, r.name, r.matric, r.status, r.method].map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('');
+}
+async function load() { data = await api({action:'dashboard', key}); render(); }
+async function run(body, success) {
+  try { say('msg', 'Please wait…'); if (body) await api({...body, key}); await load(); say('msg', success, 'good'); }
+  catch (e) { say('msg', e.message, 'bad'); }
+  $('msg').scrollIntoView({block:'nearest'});
+}
+$('loginForm').onsubmit = async ev => {
+  ev.preventDefault();
+  try {
+    say('loginMsg', 'Checking…'); key = $('key').value.trim();
+    role = (await api({action:'login', key})).role; await load(); render();
+    $('loginCard').classList.add('hidden'); $('panel').classList.remove('hidden');
+    say('msg', 'Signed in as ' + (role === 'admin' ? 'administrator.' : 'class representative.'), 'good');
+  } catch (e) { key = ''; say('loginMsg', e.message, 'bad'); }
+};
+$('logout').onclick = () => location.reload();
+$('refresh').onclick = () => run(null, 'Updated.');
+$('locate').onclick = async () => {
+  try { say('msg', 'Capturing location…'); const l = await bestLocation(); $('lat').value = l.lat.toFixed(7); $('lng').value = l.lng.toFixed(7); say('msg', `Location captured (accuracy ±${Math.round(l.accuracy)}m).`, l.accuracy > 60 ? '' : 'good'); }
+  catch (e) { say('msg', e.message, 'bad'); }
+  $('msg').scrollIntoView({block:'nearest'});
+};
+$('start').onclick = () => run({action:'start', useCode:$('useCode').checked, ...Object.fromEntries(FIELDS.map(f => [f, $(f).value.trim()]))}, 'Session started. See "Open sessions" for the class code.');
+$('manual').onclick = () => run({action:'manual', sessionId:$('manualSession').value, name:$('manualName').value, matric:$('manualMatric').value}, 'Student marked present.');
+$('addStudent').onclick = () => run({action:'addStudent', className:$('rosterClass').value, name:$('rosterName').value, matric:$('rosterMatric').value}, 'Student added.');
+$('sessions').onclick = e => { const id = e.target.dataset.close; if (id && confirm('Close this session?')) run({action:'close', sessionId:id}, 'Session closed.'); };
+$('roster').onclick = e => { const r = data.roster[e.target.dataset.remove]; if (r && confirm('Remove ' + r.name + '?')) run({action:'removeStudent', className:r.className, matric:r.matric}, 'Student removed.'); };
+function download(name, rows) {
+  const text = rows.map(r => r.map(v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g,'""') + '"'; }).join(',')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + text], {type:'text/csv'})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$('csv').onclick = () => download('attendance.csv', [['Date','Class','Course','Student','Matric','Status','Method','Distance (m)','Accuracy (m)'], ...data.records.map(r => [when(r.date), r.className, r.course, r.name, r.matric, r.status, r.method, r.distance, r.accuracy])]);
+$('rosterCsv').onclick = () => download('roster.csv', [['Class','Name','Matric'], ...data.roster.map(r => [r.className, r.name, r.matric])]);
+</script></body></html>
