@@ -215,6 +215,18 @@ module.exports = function makeAttendance({ dbRows, withTransaction, sendJson, pa
   const adminOnly = ['removeStudent', 'setRepPasscode'];
   const has = (map, key) => Object.prototype.hasOwnProperty.call(map, key);
 
+  // A safe explanation for the screen: never includes addresses, usernames or passwords.
+  function reason(error) {
+    const code = String(error.code || ''), message = String(error.message || '');
+    if (message.startsWith('Set DATABASE_URL')) return 'No database is connected: add DATABASE_URL in Vercel, then redeploy.';
+    if (code === 'ERR_INVALID_URL') return 'DATABASE_URL is not a valid database address.';
+    if (code === '28P01' || code === '28000') return 'The database rejected the username or password in DATABASE_URL.';
+    if (code === '3D000') return 'The database named in DATABASE_URL does not exist.';
+    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'The database address was not found. It may be deleted, or be an internal address that Vercel cannot reach.';
+    if (code === 'ECONNREFUSED' || code === 'ETIMEDOUT' || code === 'ECONNRESET' || /timeout|terminated/i.test(message)) return 'The database did not respond. It may be paused, expired or deleted.';
+    return `Database error${/^[A-Z0-9_]{2,30}$/.test(code) ? ' ' + code : ''}.`;
+  }
+
   return async function handle(req, res, pathname) {
     if (pathname !== '/api/attendance') return false;
     if (req.method !== 'POST') { sendJson(res, 405, { ok: false, error: 'Use POST.' }); return true; }
@@ -239,7 +251,7 @@ module.exports = function makeAttendance({ dbRows, withTransaction, sendJson, pa
         sendJson(res, 200, { ok: false, error: error.message, ...error.extra });
       } else {
         console.error('Attendance error:', error.code || '', error.message);
-        sendJson(res, 500, { ok: false, error: 'The attendance server could not reach the database. Please try again shortly.' });
+        sendJson(res, 500, { ok: false, error: `The attendance server could not use the database. ${reason(error)}` });
       }
     }
     return true;
