@@ -10,6 +10,7 @@
 <div class="card"><h2>Class details</h2><label>Class<input id="className" placeholder="e.g. Social Work 100L"></label><label>Course<input id="course"></label><label>Venue<input id="venue" placeholder="Detected from your location, or type it"></label><button id="detect" type="button" class="soft">Detect my location</button><div id="where" class="notice">Allow location access to fill in the venue.</div><p class="muted">Place names come from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>; detecting sends your location to that service.</p><label>Date<input id="date" type="date"></label></div>
 <div class="card"><h2>Add students</h2><label>One student per line: Full name, Matric number<textarea id="bulk" rows="6" placeholder="Ade Bola, 25/00AB001"></textarea></label><button id="add">Add to list</button></div>
 <div class="card"><h2>Mark attendance</h2><p class="muted">Tick everyone who is present. <b id="tally"></b></p><div id="list"></div></div>
+<div class="card"><h2>Submit to your class</h2><p class="muted">Sends a link your course mates can open to see who was present and absent. Share it only in your class group.</p><button id="submit">Submit attendance</button><div id="share" class="hidden"><button id="send">Send to class group</button><button id="copy" class="soft">Copy link</button></div><div id="sent" class="notice">Tick attendance first, then submit.</div></div>
 <div class="card"><button id="download">Download attendance document</button><button id="reset" class="soft">New lecture (clear ticks)</button><button id="clear" class="danger">Clear class list</button><div id="msg" class="notice">Nothing is sent to a server. Your list stays on this phone until you clear it.</div></div>
 </main>
 <script src="/attendance/common.js"></script>
@@ -67,6 +68,36 @@ $('download').onclick = () => {
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   note('Document downloaded. Check your Downloads folder.', 'good');
 };
+// The attendance travels inside the link itself (after #), so no database is needed.
+let message = '', link = '';
+async function pack(value) {
+  let bytes = new TextEncoder().encode(JSON.stringify(value)), kind = 'j';
+  if (window.CompressionStream) { bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); kind = 'z'; }
+  let text = ''; for (const b of bytes) text += String.fromCharCode(b);
+  return kind + '.' + btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+$('submit').onclick = async () => {
+  if (!$('className').value.trim() || !$('course').value.trim()) return say('sent', 'Enter the class and course first.', 'bad');
+  const rows = present => people.filter(p => p.present === present).map(p => [p.name, p.matric]);
+  const d = {c:$('className').value.trim(), k:$('course').value.trim(), v:$('venue').value.trim(), d:$('date').value, p:rows(true), a:rows(false)};
+  if (!d.p.length) return say('sent', 'Tick at least one student as present.', 'bad');
+  link = location.origin + '/attendance/view#' + await pack(d);
+  message = `Attendance: ${d.k} (${d.c}), ${d.d}. Present: ${d.p.length}, Absent: ${d.a.length}. Check your name:`;
+  $('share').classList.remove('hidden');
+  say('sent', 'Ready. Now tap "Send to class group". Your course mates see it only after you send it.', 'good');
+};
+$('send').onclick = async () => {
+  if (navigator.share) { try { await navigator.share({text: message + '\n' + link}); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  window.open('https://wa.me/?text=' + encodeURIComponent(message + '\n' + link), '_blank', 'noopener');
+};
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(message + '\n' + link); say('sent', 'Copied. Paste it in your class group.', 'good'); }
+  catch (e) { prompt('Copy this link:', link); }
+};
+// Any change makes a prepared link out of date.
+const stale = () => { if (!link) return; link = ''; $('share').classList.add('hidden'); say('sent', 'Attendance changed. Tap "Submit attendance" again.'); };
+['input', 'change'].forEach(t => document.addEventListener(t, stale));
+['add', 'reset', 'clear', 'detect'].forEach(id => $(id).addEventListener('click', stale));
 $('reset').onclick = () => { if (confirm('Clear all ticks for a new lecture?')) { people.forEach(p => p.present = false); $('venue').value = ''; spot = auto = ''; $('date').value = today(); keep(); render(); detect(); } };
 $('clear').onclick = () => { if (confirm('Delete the whole class list from this phone?')) { people = []; keep(); render(); } };
 // Fills the venue from the phone's location. A venue typed by hand is never overwritten.

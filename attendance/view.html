@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Class Attendance</title><link rel="stylesheet" href="/attendance/style.css"></head>
+<body><main class="shell"><header class="brand"><div class="mark">T</div><div><strong>TOBI WORLD WIDE EDUCATIONAL CONSULTANT</strong><small>ATTENDANCE MARKS</small></div></header>
+<div id="msg" class="notice">Opening attendance…</div>
+<div id="page" class="hidden">
+<section class="hero"><h1 id="course"></h1><p id="details"></p></section>
+<div class="card"><h2>Check your name</h2><label>Your matric number or name<input id="find" autocomplete="off"></label><div id="result" class="notice">Type to find yourself.</div></div>
+<div class="card"><h2 id="presentTitle"></h2><div class="wrap"><table id="present"></table></div></div>
+<div class="card"><h2 id="absentTitle"></h2><div class="wrap"><table id="absent"></table></div></div>
+</div></main>
+<script src="/attendance/common.js"></script>
+<script>
+let data;
+async function unpack(hash) {
+  const [kind, text] = hash.split('.');
+  const bytes = Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  if (kind === 'j') return JSON.parse(new TextDecoder().decode(bytes));
+  if (kind !== 'z') throw new Error('bad');
+  return JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+}
+const table = list => '<tr><th>S/N</th><th>Full name</th><th>Matric number</th></tr>' + list.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p[0])}</td><td>${esc(p[1])}</td></tr>`).join('');
+$('find').oninput = () => {
+  const q = $('find').value.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (q.length < 3) return say('result', 'Type at least 3 characters.');
+  const match = p => p[0].toLowerCase().includes(q) || p[1].toLowerCase().includes(q);
+  const found = [...data.p.filter(match).map(p => [p, 'PRESENT']), ...data.a.filter(match).map(p => [p, 'ABSENT'])];
+  if (!found.length) return say('result', 'Not found on this list. See your class rep.', 'bad');
+  say('result', found.slice(0, 5).map(([p, s]) => `${p[0]} ${p[1]}: ${s}`).join(' | '), found.every(f => f[1] === 'PRESENT') ? 'good' : 'bad');
+};
+async function open_() {
+  $('page').classList.add('hidden'); $('msg').classList.remove('hidden');
+  try {
+    data = await unpack(location.hash.slice(1));
+    $('course').textContent = data.k;
+    $('details').textContent = [data.c, data.v, data.d].filter(Boolean).join(' · ');
+    $('presentTitle').textContent = `Present (${data.p.length})`; $('absentTitle').textContent = `Absent (${data.a.length})`;
+    $('present').innerHTML = table(data.p); $('absent').innerHTML = table(data.a);
+    $('find').value = ''; say('result', 'Type to find yourself.');
+    $('msg').classList.add('hidden'); $('page').classList.remove('hidden');
+  } catch (e) { say('msg', 'This link is incomplete or damaged. Ask your class rep to send it again, and open the full link.', 'bad'); }
+}
+window.onhashchange = open_; open_();
+</script></body></html>

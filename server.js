@@ -1721,7 +1721,7 @@ function routeTable() {
       // Attendance Marks: static pages kept in ./attendance
       const ATTENDANCE_FILES = {
         '/attendance': 'index.html', '/attendance/': 'index.html', '/attendance/staff.html': 'staff.html', '/attendance/staff': 'staff.html',
-        '/attendance/style.css': 'style.css', '/attendance/common.js': 'common.js', '/attendance/register': 'register.html', '/attendance/register.html': 'register.html', '/attendance/docx.js': 'docx.js'
+        '/attendance/style.css': 'style.css', '/attendance/common.js': 'common.js', '/attendance/register': 'register.html', '/attendance/register.html': 'register.html', '/attendance/docx.js': 'docx.js', '/attendance/view': 'view.html', '/attendance/view.html': 'view.html'
       };
       if (Object.prototype.hasOwnProperty.call(ATTENDANCE_FILES, pathname) && (req.method === 'GET' || req.method === 'HEAD')) {
         const name = ATTENDANCE_FILES[pathname];
