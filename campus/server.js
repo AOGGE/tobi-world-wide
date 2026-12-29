@@ -67,6 +67,7 @@ await pool.query(schema);
 // Migration for databases created before user IDs had a database-side default.
 await pool.query("ALTER TABLE users ALTER COLUMN id SET DEFAULT gen_random_uuid()");
 const cleanUser=u=>({id:u.id,email:u.email,fullName:u.full_name,faculty:u.faculty,department:u.department,level:u.level,role:u.role});
+const ADMIN_PASSWORD_RESET_EMAIL="aransiolaoluwatobigideon@gmail.com";
 function auth(req,res,next){try{const h=req.headers.authorization||"";const token=h.startsWith("Bearer ")?h.slice(7):"";req.user=jwt.verify(token,JWT_SECRET);next()}catch{return res.status(401).json({error:"Please sign in to continue."})}}
 function admin(req,res,next){if(req.user?.role!=="admin")return res.status(403).json({error:"Administrator access required."});next()}
 
@@ -124,6 +125,7 @@ app.post("/api/admin/password-reset/request",adminResetRequestLimiter,async(req,
  const email=safe(req.body.email,180).toLowerCase();
  if(!email.includes("@"))return res.status(400).json({error:"Enter your administrator Gmail address."});
  const generic={message:"If this email belongs to an administrator account, a reset code will be sent shortly."};
+ if(email!==ADMIN_PASSWORD_RESET_EMAIL)return res.json(generic);
  try{
   const found=await pool.query("SELECT id,email,full_name FROM users WHERE email=$1 AND role='admin'",[email]);
   if(!found.rowCount)return res.json(generic);
@@ -139,6 +141,7 @@ app.post("/api/admin/password-reset/request",adminResetRequestLimiter,async(req,
 app.post("/api/admin/password-reset/confirm",adminResetConfirmLimiter,async(req,res)=>{
  const email=safe(req.body.email,180).toLowerCase(),code=safe(req.body.code,6),password=String(req.body.newPassword||"");
  if(!email.includes("@")||!/^\\d{6}$/.test(code)||password.length<10)return res.status(400).json({error:"Enter your Gmail, the 6-digit code and a new password of at least 10 characters."});
+ if(email!==ADMIN_PASSWORD_RESET_EMAIL)return res.status(400).json({error:"The code is invalid or expired. Request a new code."});
  try{
   const user=await pool.query("SELECT id FROM users WHERE email=$1 AND role='admin'",[email]);
   if(!user.rowCount)return res.status(400).json({error:"The code is invalid or expired. Request a new code."});
