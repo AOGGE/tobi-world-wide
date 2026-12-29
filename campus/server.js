@@ -23,7 +23,10 @@ CREATE TABLE IF NOT EXISTS resources(id UUID PRIMARY KEY DEFAULT gen_random_uuid
 CREATE TABLE IF NOT EXISTS announcements(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),title TEXT NOT NULL,body TEXT NOT NULL,source_url TEXT DEFAULT '',source_label TEXT DEFAULT '',published BOOLEAN NOT NULL DEFAULT false,created_by UUID REFERENCES users(id),created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS tutor_logs(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),user_id UUID REFERENCES users(id),question TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS resources_search_idx ON resources(course_code,level,approved);
-CREATE INDEX IF NOT EXISTS announcements_published_idx ON announcements(published,created_at DESC);`;
+CREATE INDEX IF NOT EXISTS announcements_published_idx ON announcements(published,created_at DESC);
+INSERT INTO resources(course_code,title,level,resource_type,description,file_url,source_label,approved)
+SELECT 'FSS-COURSE-OUTLINE','Faculty of Social Sciences official course outline','All levels','Study guide','Official faculty course outline. Confirm current course registration, codes and credit units with your department and student portal.','https://css.socialsciences.unilorin.edu.ng/wp-content/uploads/sites/179/2026/10/FSS-COURSE-OUTLINE.pdf','University of Ilorin · Faculty of Social Sciences',true
+WHERE NOT EXISTS (SELECT 1 FROM resources WHERE course_code='FSS-COURSE-OUTLINE' AND title='Faculty of Social Sciences official course outline');`;
 await pool.query("CREATE EXTENSION IF NOT EXISTS pgcrypto");
 await pool.query(schema);
 const cleanUser=u=>({id:u.id,email:u.email,fullName:u.full_name,faculty:u.faculty,department:u.department,level:u.level,role:u.role});
