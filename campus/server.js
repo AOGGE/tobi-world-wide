@@ -88,6 +88,10 @@ async function settlePaystackReference(reference){
   if(Number(tx.amount)!==Number(b.amount_kobo)){await client.query("ROLLBACK");return {verified:false,error:"Amount mismatch."}}
   if(b.payment_status==="paid"){await client.query("COMMIT");return {verified:true,bookingId:b.id,bookingStatus:b.booking_status}}
   if(b.booking_status!=="awaiting_payment"||(b.expires_at&&new Date(b.expires_at).getTime()<=Date.now())){
+   if(b.booking_status==="awaiting_payment"){
+    if(b.service_type==="transport"&&b.trip_id)await client.query("UPDATE transport_trips SET seats_remaining=LEAST(capacity,seats_remaining+$1) WHERE id=$2",[b.quantity,b.trip_id]);
+    if(b.service_type==="hostel"&&b.room_id)await client.query("UPDATE hostel_rooms SET beds_available=beds_available+$1 WHERE id=$2",[b.quantity,b.room_id]);
+   }
    await client.query("UPDATE bookings SET payment_status='paid',booking_status='cancelled' WHERE id=$1",[b.id]);
    await client.query("COMMIT");
    return {verified:true,bookingId:b.id,bookingStatus:"cancelled",refundRequired:true};
