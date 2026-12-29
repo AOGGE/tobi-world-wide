@@ -260,14 +260,16 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
     try{
       await client.query("BEGIN");
       const ride=await client.query("SELECT * FROM keke_ride_requests WHERE id=$1 AND rider_id=$2 FOR UPDATE",[req.params.id,req.user.id]);
-      if(!ride.rowCount||ride.rows[0].status!=="searching"){await client.query("ROLLBACK");return res.status(409).json({error:"This ride is no longer waiting for a driver."})}
-      const b=ride.rows[0];
+      if(!ride.rowCount||!(ride.rows[0].status==="searching"||(ride.rows[0].status==="offered"&&Date.now()-new Date(ride.rows[0].updated_at).getTime()>30000))){await client.query("ROLLBACK");return res.status(409).json({error:"This ride is not ready for another driver match."})}
+      const b=ride.rows[0],previousDriver=b.driver_id;
+      if(b.status==="offered")await client.query("UPDATE keke_ride_requests SET status='searching',provider_id=NULL,driver_id=NULL WHERE id=$1",[b.id]);
       const d=await client.query(`SELECT s.provider_id,s.user_id,
         (6371*acos(LEAST(1,GREATEST(-1,cos(radians($1))*cos(radians(s.latitude))*cos(radians(s.longitude)-radians($2))+sin(radians($1))*sin(radians(s.latitude)))))) AS distance_km
         FROM keke_driver_status s JOIN providers p ON p.id=s.provider_id
         WHERE s.is_online=true AND s.last_seen>now()-interval '90 seconds' AND p.approved=true
         AND NOT EXISTS(SELECT 1 FROM keke_ride_requests rr WHERE rr.driver_id=s.user_id AND rr.status IN ('offered','accepted','arrived','in_progress'))
-        ORDER BY distance_km LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,[b.pickup_lat,b.pickup_lng]);
+        AND ($3::uuid IS NULL OR s.user_id<>$3::uuid)
+        ORDER BY distance_km LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,[b.pickup_lat,b.pickup_lng,previousDriver]);
       if(!d.rowCount){await client.query("COMMIT");return res.json({ride:{id:b.id,status:"searching"},message:"Still waiting for a nearby verified driver."})}
       const updated=await client.query("UPDATE keke_ride_requests SET provider_id=$1,driver_id=$2,status='offered',updated_at=now() WHERE id=$3 RETURNING id,status",[d.rows[0].provider_id,d.rows[0].user_id,b.id]);
       await client.query("COMMIT");res.json({ride:updated.rows[0],message:"A nearby registered driver has been notified."});
