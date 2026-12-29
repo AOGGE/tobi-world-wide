@@ -192,7 +192,7 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
     const r=await pool.query(`INSERT INTO keke_driver_status(provider_id,user_id,is_online,latitude,longitude,last_seen,updated_at)
       SELECT p.id,p.user_id,$2,$3,$4,now(),now() FROM providers p
       WHERE p.user_id=$1 AND p.provider_type='transport' AND p.approved=true
-      AND EXISTS(SELECT 1 FROM transport_trips t WHERE t.provider_id=p.id AND t.transport_type='keke' AND t.active=true)
+      
       ON CONFLICT(provider_id) DO UPDATE SET user_id=EXCLUDED.user_id,is_online=EXCLUDED.is_online,latitude=EXCLUDED.latitude,longitude=EXCLUDED.longitude,last_seen=now(),updated_at=now()
       RETURNING provider_id,is_online,latitude,longitude,last_seen`,[req.user.id,online,lat,lng]);
     if(!r.rowCount)return res.status(403).json({error:"Your account is not linked to an approved Keke provider with an active Keke service. Ask the platform administrator to set it up."});
