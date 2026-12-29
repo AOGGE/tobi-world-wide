@@ -75,13 +75,19 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
       if(!b.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({error:"Booking not found."}); }
       const booking=b.rows[0];
       if(booking.service_type!=="transport"||booking.payment_status!=="paid"||booking.booking_status!=="confirmed") { await client.query("ROLLBACK"); return res.status(409).json({error:"A ticket is available only after a transport booking is paid and confirmed."}); }
-      let t=await client.query("SELECT id,token,status,issued_at,used_at FROM ride_tickets WHERE booking_id=$1 FOR UPDATE",[booking.id]);
+      let t=await client.query("SELECT id,status,issued_at,used_at FROM ride_tickets WHERE booking_id=$1 FOR UPDATE",[booking.id]);
+      let qrPayload=null;
       if(!t.rowCount) {
         const token=randomBytes(32).toString("base64url");
-        t=await client.query("INSERT INTO ride_tickets(booking_id,token) VALUES($1,$2) RETURNING id,token,status,issued_at,used_at",[booking.id,token]);
+        t=await client.query("INSERT INTO ride_tickets(booking_id,token) VALUES($1,$2) RETURNING id,status,issued_at,used_at",[booking.id,hashToken(token)]);
+        qrPayload="USC-TICKET:"+token;
+      } else if(t.rows[0].status==="active") {
+        const token=randomBytes(32).toString("base64url");
+        t=await client.query("UPDATE ride_tickets SET token=$1,issued_at=now() WHERE booking_id=$2 RETURNING id,status,issued_at,used_at",[hashToken(token),booking.id]);
+        qrPayload="USC-TICKET:"+token;
       }
       await client.query("COMMIT");
-      res.json({ticket:{...t.rows[0],bookingId:booking.id,quantity:booking.quantity,amount_kobo:booking.amount_kobo},qrPayload:"USC-TICKET:"+t.rows[0].token});
+      res.json({ticket:{...t.rows[0],bookingId:booking.id,quantity:booking.quantity,amount_kobo:booking.amount_kobo},qrPayload});
     } catch(e) { await client.query("ROLLBACK"); console.error("Ticket issue failed",e); res.status(500).json({error:"Unable to load this ticket."}); }
     finally { client.release(); }
   });
@@ -94,7 +100,7 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
       await client.query("BEGIN");
       const r=await client.query(`SELECT t.id,t.status,t.booking_id,b.quantity,b.amount_kobo,b.created_at,u.full_name,u.email,p.name AS provider_name
         FROM ride_tickets t JOIN bookings b ON b.id=t.booking_id JOIN users u ON u.id=b.user_id
-        JOIN providers p ON p.id=b.provider_id WHERE t.token=$1 FOR UPDATE OF t`,[token]);
+        JOIN providers p ON p.id=b.provider_id WHERE t.token=$1 FOR UPDATE OF t`,[hashToken(token)]);
       if(!r.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({valid:false,error:"Ticket not found. Do not allow boarding."}); }
       const t=r.rows[0];
       if(t.status!=="active") { await client.query("ROLLBACK"); return res.status(409).json({valid:false,status:t.status,error:t.status==="used"?"This ticket has already been used.":"This ticket is no longer valid."}); }
