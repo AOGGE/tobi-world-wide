@@ -51,6 +51,41 @@
 /* Keke live map experience */
 .keke-map-screen{display:none;border:1px solid #e9edf1;border-radius:17px;padding:16px;max-width:100%;margin:0 auto}.keke-map-screen.active{display:block}.keke-map-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}.keke-map-top h2{font:800 20px Manrope;color:var(--navy);margin:4px 0}.keke-map-top p{font-size:10px;color:var(--muted);margin:0}.keke-map-actions{display:flex;gap:8px;flex-wrap:wrap}.keke-map-actions button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 12px;font-size:10px;font-weight:800;color:var(--navy)}.keke-map-search{display:grid;grid-template-columns:1fr auto;gap:8px;margin-bottom:10px}.keke-map-search input{width:100%;min-width:0;border:1px solid var(--line);border-radius:11px;padding:13px;font:500 12px "DM Sans"}.keke-map-search button{border:0;background:var(--navy);color:#fff;border-radius:11px;padding:0 16px;font-size:11px;font-weight:800}.keke-map-suggestions{display:grid;gap:5px;margin:-3px 0 10px}.keke-map-suggestions button{text-align:left;border:1px solid var(--line);background:#fff;border-radius:9px;padding:10px;font-size:10px;color:#34445d}.keke-map-canvas{height:430px;width:100%;border-radius:15px;overflow:hidden;background:#e8edf1;z-index:1}.keke-map-legend{display:flex;gap:12px;flex-wrap:wrap;padding:11px 2px;font-size:10px;color:#5c687b}.keke-map-legend span{display:flex;align-items:center;gap:6px}.keke-map-dot{width:10px;height:10px;border-radius:50%;background:#2678ed;box-shadow:0 0 0 4px #2678ed22}.keke-map-pin{width:10px;height:10px;border-radius:50%;background:#d74b42}.keke-map-summary{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:8px 0}.keke-map-summary div{background:#f6f8fb;border:1px solid #edf0f4;border-radius:11px;padding:11px}.keke-map-summary small{display:block;font-size:9px;color:var(--muted)}.keke-map-summary strong{display:block;font:800 13px Manrope;color:var(--navy);margin-top:4px}.keke-map-status{font-size:10px;line-height:1.6;color:#5d6a7f;padding:9px 2px;min-height:32px}.keke-map-confirm{width:100%;border:0;border-radius:24px;padding:14px;background:var(--gold);color:var(--navy);font-size:11px;font-weight:900}.keke-map-confirm:disabled{opacity:.45;cursor:not-allowed}.keke-map-note{font-size:9px;color:#8b95a7;line-height:1.6;margin:10px 0 0}.leaflet-container{font-family:"DM Sans",sans-serif}.leaflet-control-attribution{font-size:9px!important}
 @media(max-width:700px){.keke-map-screen{padding:11px}.keke-map-canvas{height:54vh;min-height:320px}.keke-map-summary{grid-template-columns:1fr 1fr}.keke-map-summary div:last-child{grid-column:1/-1}.keke-map-top{align-items:flex-start;flex-direction:column}}
+
+/* Administration workspace refresh */
+#admin .heading{margin-bottom:18px}#admin .heading .eyebrow{letter-spacing:.2em}
+#admin .heading h1{font-size:clamp(27px,3vw,34px)}
+#admin .panel:has(#adminTools){max-width:none;padding:0;border:0;background:transparent;box-shadow:none}
+#adminStatus{border-radius:14px;background:#eef4fb;color:#29415f;padding:13px 16px;margin-bottom:14px}
+#adminLoginForm{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:var(--shadow)}
+#adminLoginForm label{font-size:11px;font-weight:700;color:#536078}
+#adminLoginForm input{width:100%;padding:13px 14px;border:1px solid #dce3ed;border-radius:11px;background:#fbfcfe;font:inherit;font-size:13px}
+#adminTools{display:block}
+#adminStats,#adminControlStats{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#adminTools .stat{border-radius:15px;padding:16px;box-shadow:0 5px 18px #10234208}
+#adminControlRoom{background:#fff;border:1px solid var(--line);border-radius:20px;padding:22px;margin:0 0 18px!important}
+#adminControlRoom>div:nth-of-type(2){display:flex!important;gap:8px!important;flex-wrap:wrap!important;padding:12px;background:#f5f7fb;border-radius:14px}
+#adminControlRoom [data-admin-jump]{border:1px solid #e1e6ef;background:#fff;color:#33435b;padding:10px 13px;border-radius:10px;font-weight:700;text-decoration:none}
+#adminControlRoom [data-admin-jump]:hover{border-color:var(--gold);background:#fffaf0}
+#adminUsersSection,#adminAISection,#adminContentSection,#adminProvidersSection,#adminTripsSection,#adminRoomsSection,#adminBookingsSection,#adminReportsSection{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px;margin:14px 0!important;box-shadow:0 5px 20px #10234207}
+#adminTools h3{font:800 16px Manrope;color:var(--navy);margin:0 0 8px}
+#adminTools section>h3:not(:first-child){margin-top:26px;padding-top:20px;border-top:1px solid var(--line)}
+#adminTools section>p{line-height:1.6}
+#adminTools form:not(#adminAssistantForm){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:11px!important;margin-top:14px}
+#adminTools form input,#adminTools form select,#adminTools form textarea{width:100%;min-width:0;padding:12px 13px;border:1px solid #dce3ed;border-radius:10px;background:#fbfcfe;color:var(--ink);font:inherit;font-size:12px;outline:none}
+#adminTools form input:focus,#adminTools form select:focus,#adminTools form textarea:focus{border-color:var(--gold);box-shadow:0 0 0 3px #c9a2271c;background:#fff}
+#adminTools form textarea{min-height:88px;resize:vertical}
+#adminTools form button{justify-self:start;min-width:150px}
+#adminAISection{background:linear-gradient(135deg,#f8faff,#fff)!important;border-color:#dce5f2!important}
+#adminAssistantForm{margin-top:15px}
+#adminAssistantForm textarea{width:100%;padding:14px;border:1px solid #dce3ed;border-radius:12px;background:#fff;font:inherit;font-size:13px}
+#adminAssistantResult,#adminUsers,#adminProviders,#adminBookings,#adminDelayReports,#adminFeatureRequests{background:#f7f9fc;border:1px solid #edf0f5;border-radius:12px;padding:14px;line-height:1.6}
+#adminTools table{width:100%;border-collapse:collapse;font-size:11px}
+#adminTools th{background:#f4f6fa;color:#526079;text-align:left;font-weight:800}
+#adminTools th,#adminTools td{padding:12px 10px;border-bottom:1px solid #edf0f4}
+#adminTools .empty-state{border-radius:12px}
+@media(max-width:800px){#adminStats,#adminControlStats{grid-template-columns:repeat(2,minmax(0,1fr))}#adminTools form:not(#adminAssistantForm){grid-template-columns:1fr!important}#adminControlRoom{padding:15px}#adminUsersSection,#adminAISection,#adminContentSection,#adminProvidersSection,#adminTripsSection,#adminRoomsSection,#adminBookingsSection,#adminReportsSection{padding:15px}}
+
 </style>
 </head>
 <body>
