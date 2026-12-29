@@ -118,7 +118,9 @@ app.post("/api/auth/register",async(req,res)=>{try{const fullName=safe(req.body.
 app.post("/api/auth/login",async(req,res)=>{try{const email=safe(req.body.email,180).toLowerCase(),password=String(req.body.password||"");const q=await pool.query("SELECT * FROM users WHERE email=$1",[email]);if(!q.rowCount||!await bcrypt.compare(password,q.rows[0].password_hash))return res.status(401).json({error:"Email or password is incorrect."});const user=cleanUser(q.rows[0]),token=jwt.sign({id:user.id,email:user.email,role:user.role},JWT_SECRET,{expiresIn:"7d"});res.json({token,user})}catch{res.status(500).json({error:"Sign-in is temporarily unavailable."})}});
 app.get("/api/auth/me",auth,async(req,res)=>{const q=await pool.query("SELECT * FROM users WHERE id=$1",[req.user.id]);if(!q.rowCount)return res.status(401).json({error:"Account not found."});res.json({user:cleanUser(q.rows[0])})});
 
-app.post("/api/admin/password-reset/request",async(req,res)=>{
+const adminResetRequestLimiter=rateLimit({windowMs:15*60*1000,limit:3,standardHeaders:true,legacyHeaders:false});
+const adminResetConfirmLimiter=rateLimit({windowMs:15*60*1000,limit:5,standardHeaders:true,legacyHeaders:false});
+app.post("/api/admin/password-reset/request",adminResetRequestLimiter,async(req,res)=>{
  const email=safe(req.body.email,180).toLowerCase();
  if(!email.includes("@"))return res.status(400).json({error:"Enter your administrator Gmail address."});
  const generic={message:"If this email belongs to an administrator account, a reset code will be sent shortly."};
@@ -134,7 +136,7 @@ app.post("/api/admin/password-reset/request",async(req,res)=>{
   res.json(generic);
  }catch{res.status(500).json({error:"Unable to process the password-reset request right now."})}
 });
-app.post("/api/admin/password-reset/confirm",async(req,res)=>{
+app.post("/api/admin/password-reset/confirm",adminResetConfirmLimiter,async(req,res)=>{
  const email=safe(req.body.email,180).toLowerCase(),code=safe(req.body.code,6),password=String(req.body.newPassword||"");
  if(!email.includes("@")||!/^\\d{6}$/.test(code)||password.length<10)return res.status(400).json({error:"Enter your Gmail, the 6-digit code and a new password of at least 10 characters."});
  try{
