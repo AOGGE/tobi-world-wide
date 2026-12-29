@@ -19,6 +19,7 @@ export async function initMobilitySchema(pool) {
       departure_at TIMESTAMPTZ NOT NULL,
       seats_total INTEGER NOT NULL CHECK(seats_total BETWEEN 2 AND 8),
       seats_available INTEGER NOT NULL CHECK(seats_available BETWEEN 0 AND 8),
+      estimated_cost_kobo INTEGER CHECK(estimated_cost_kobo IS NULL OR estimated_cost_kobo>=0),
       note TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','full','closed','departed')),
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -31,6 +32,7 @@ export async function initMobilitySchema(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       UNIQUE(pool_id,user_id)
     );
+    ALTER TABLE ride_pools ADD COLUMN IF NOT EXISTS estimated_cost_kobo INTEGER;
     CREATE INDEX IF NOT EXISTS ride_pools_search_idx ON ride_pools(status,departure_at);
     CREATE TABLE IF NOT EXISTS ride_pool_messages (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -141,7 +143,7 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
   // Student ride-pooling board. Joining and capacity changes are serialized in PostgreSQL.
   app.get("/api/ride-pools",auth,async(req,res)=>{
     const q=safe(req.query.q,100);
-    const r=await pool.query(`SELECT p.id,p.origin,p.destination,p.departure_at,p.seats_total,p.seats_available,p.note,p.status,p.created_at,
+    const r=await pool.query(`SELECT p.id,p.origin,p.destination,p.departure_at,p.seats_total,p.seats_available,p.estimated_cost_kobo,p.note,p.status,p.created_at,
       u.full_name AS organiser,(p.owner_id=$2) AS is_owner,
       COALESCE((SELECT sum(m.seats)::int FROM ride_pool_members m WHERE m.pool_id=p.id),0) AS seats_joined,
       EXISTS(SELECT 1 FROM ride_pool_members m WHERE m.pool_id=p.id AND m.user_id=$2) AS joined
@@ -152,9 +154,10 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
     res.json({pools:r.rows});
   });
   app.post("/api/ride-pools",auth,async(req,res)=>{
-    const origin=safe(req.body.origin,140),destination=safe(req.body.destination,140),departure=new Date(req.body.departureAt),seats=Math.floor(Number(req.body.seats)),note=safe(req.body.note,500);
-    if(!origin||!destination||origin.toLowerCase()===destination.toLowerCase()||!Number.isFinite(departure.getTime())||departure<=new Date()||!Number.isInteger(seats)||seats<2||seats>8) return res.status(400).json({error:"Enter different pickup and destination points, a future departure, and 2–8 available seats."});
-    const r=await pool.query("INSERT INTO ride_pools(owner_id,origin,destination,departure_at,seats_total,seats_available,note) VALUES($1,$2,$3,$4,$5,$5-1,$6) RETURNING *",[req.user.id,origin,destination,departure,seats,note]);
+    const origin=safe(req.body.origin,140),destination=safe(req.body.destination,140),departure=new Date(req.body.departureAt),seats=Math.floor(Number(req.body.seats)),note=safe(req.body.note,500),rawCost=req.body.estimatedCostNaira;
+    const cost=rawCost===undefined||rawCost===null||rawCost===""?null:Math.round(Number(rawCost)*100);
+    if(!origin||!destination||origin.toLowerCase()===destination.toLowerCase()||!Number.isFinite(departure.getTime())||departure<=new Date()||!Number.isInteger(seats)||seats<2||seats>8||(cost!==null&&(!Number.isSafeInteger(cost)||cost<10000||cost>50000000))) return res.status(400).json({error:"Enter different pickup and destination points, a future departure, 2–8 seats, and a valid optional fare estimate between ₦100 and ₦500,000."});
+    const r=await pool.query("INSERT INTO ride_pools(owner_id,origin,destination,departure_at,seats_total,seats_available,estimated_cost_kobo,note) VALUES($1,$2,$3,$4,$5,$5-1,$6,$7) RETURNING *",[req.user.id,origin,destination,departure,seats,cost,note]);
     await pool.query("INSERT INTO ride_pool_members(pool_id,user_id,seats) VALUES($1,$2,1)",[r.rows[0].id,req.user.id]);
     res.status(201).json({pool:r.rows[0],message:"Your ride pool has been published."});
   });
