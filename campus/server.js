@@ -89,7 +89,7 @@ if(ADMIN_LOGIN_EMAIL&&ADMIN_LOGIN_PASSWORD){
 const cleanUser=u=>({id:u.id,email:u.email,fullName:u.full_name,faculty:u.faculty,department:u.department,level:u.level,role:u.role});
 function auth(req,res,next){try{const h=req.headers.authorization||"";const token=h.startsWith("Bearer ")?h.slice(7):"";req.user=jwt.verify(token,JWT_SECRET);next()}catch{return res.status(401).json({error:"Please sign in to continue."})}}
 function admin(req,res,next){if(req.user?.role!=="admin")return res.status(403).json({error:"Administrator access required."});next()}
-installMobilityRoutes(app,{pool,auth,admin,safe});
+
 
 async function releaseExpiredHolds(){
  const client=await pool.connect();
@@ -136,6 +136,7 @@ async function settleFlutterwaveReference(reference,transactionId){
 }
 
 const safe=(s,max=180)=>typeof s==="string"?s.trim().slice(0,max):"";
+installMobilityRoutes(app,{pool,auth,admin,safe});
 app.get("/healthz",async(_req,res)=>{try{await pool.query("SELECT 1");res.json({ok:true,service:"TOBI WORLD WIDE CAMPUS API"})}catch{res.status(503).json({ok:false})}});
 app.post("/api/auth/register",async(req,res)=>{try{const fullName=safe(req.body.fullName,100),email=safe(req.body.email,180).toLowerCase(),password=String(req.body.password||""),faculty=safe(req.body.faculty,120),department=safe(req.body.department,120),level=safe(req.body.level,30);if(!fullName||!email.includes("@")||password.length<10||!faculty||!department||!level)return res.status(400).json({error:"Complete all fields. Password must be at least 10 characters."});const hash=await bcrypt.hash(password,12);const q=await pool.query("INSERT INTO users(email,password_hash,full_name,faculty,department,level) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",[email,hash,fullName,faculty,department,level]);const user=cleanUser(q.rows[0]),token=jwt.sign({id:user.id,email:user.email,role:user.role},JWT_SECRET,{expiresIn:"7d"});res.status(201).json({token,user})}catch(e){res.status(e.code==="23505"?409:500).json({error:e.code==="23505"?"An account with this email already exists.":"Unable to create account right now."})}});
 app.post("/api/auth/login",async(req,res)=>{try{const email=safe(req.body.email,180).toLowerCase(),password=String(req.body.password||"");const q=await pool.query("SELECT * FROM users WHERE email=$1",[email]);if(!q.rowCount||!await bcrypt.compare(password,q.rows[0].password_hash))return res.status(401).json({error:"Email or password is incorrect."});const user=cleanUser(q.rows[0]),token=jwt.sign({id:user.id,email:user.email,role:user.role},JWT_SECRET,{expiresIn:"7d"});res.json({token,user})}catch{res.status(500).json({error:"Sign-in is temporarily unavailable."})}});
