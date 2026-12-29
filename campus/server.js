@@ -8,6 +8,7 @@ import pg from "pg";
 import { randomUUID, createHmac, timingSafeEqual, createHash, randomInt } from "node:crypto";
 
 const app=express(),{Pool}=pg;
+app.set("trust proxy",1);
 const PORT=process.env.PORT||10000;
 const pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.NODE_ENV==="production"?{rejectUnauthorized:false}:false});
 const JWT_SECRET=process.env.JWT_SECRET;
@@ -140,7 +141,7 @@ app.post("/api/admin/password-reset/request",adminResetRequestLimiter,async(req,
 });
 app.post("/api/admin/password-reset/confirm",adminResetConfirmLimiter,async(req,res)=>{
  const email=safe(req.body.email,180).toLowerCase(),code=safe(req.body.code,6),password=String(req.body.newPassword||"");
- if(!email.includes("@")||!/^\\d{6}$/.test(code)||password.length<10)return res.status(400).json({error:"Enter your Gmail, the 6-digit code and a new password of at least 10 characters."});
+ if(!email.includes("@")||!/^[0-9]{6}$/.test(code)||password.length<10)return res.status(400).json({error:"Enter your Gmail, the 6-digit code and a new password of at least 10 characters."});
  if(email!==ADMIN_PASSWORD_RESET_EMAIL)return res.status(400).json({error:"The code is invalid or expired. Request a new code."});
  try{
   const user=await pool.query("SELECT id FROM users WHERE email=$1 AND role='admin'",[email]);
