@@ -100,7 +100,7 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
       await client.query("BEGIN");
       const r=await client.query(`SELECT t.id,t.status,t.booking_id,b.quantity,b.amount_kobo,b.created_at,u.full_name,u.email,p.name AS provider_name
         FROM ride_tickets t JOIN bookings b ON b.id=t.booking_id JOIN users u ON u.id=b.user_id
-        JOIN providers p ON p.id=b.provider_id WHERE t.token=$1 FOR UPDATE OF t`,[hashToken(token)]);
+        JOIN providers p ON p.id=b.provider_id WHERE t.token=$1 AND b.service_type='transport' AND b.payment_status='paid' AND b.booking_status='confirmed' FOR UPDATE OF t`,[hashToken(token)]);
       if(!r.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({valid:false,error:"Ticket not found. Do not allow boarding."}); }
       const t=r.rows[0];
       if(t.status!=="active") { await client.query("ROLLBACK"); return res.status(409).json({valid:false,status:t.status,error:t.status==="used"?"This ticket has already been used.":"This ticket is no longer valid."}); }
@@ -119,7 +119,7 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
       await client.query("BEGIN");
       const r=await client.query(`SELECT t.id,t.status,t.booking_id,b.provider_id,b.quantity,u.full_name,p.name AS provider_name
         FROM ride_tickets t JOIN bookings b ON b.id=t.booking_id JOIN users u ON u.id=b.user_id
-        JOIN providers p ON p.id=b.provider_id WHERE t.token=$1 FOR UPDATE OF t`,[token]);
+        JOIN providers p ON p.id=b.provider_id WHERE t.token=$1 AND b.service_type='transport' AND b.payment_status='paid' AND b.booking_status='confirmed' FOR UPDATE OF t`,[hashToken(token)]);
       if(!r.rowCount||!await pool.query("SELECT 1 FROM providers WHERE id=$1 AND user_id=$2 AND provider_type='transport' AND approved=true",[r.rows[0]?.provider_id,req.user.id]).then(x=>x.rowCount)){
         await client.query("ROLLBACK");return res.status(404).json({error:"Ticket not found or it belongs to another transport provider."});
       }
