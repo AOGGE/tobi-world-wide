@@ -1,26 +1,78 @@
-# TOBI WORLD WIDE CAMPUS — UI prototype
+# TOBI WORLD WIDE CAMPUS
 
-This directory contains the first responsive, animated front-end prototype for the independent student-led campus platform.
+Independent student-led digital campus platform. Tagline: **Connect. Learn. Discover. Grow.**
 
-## Preview scope
-- Responsive dashboard and mobile navigation
-- Navy and gold brand direction
-- Animated hero, hover states, and section transitions
-- Navigation between the proposed platform modules
-- Reduced-motion accessibility support
-- Clear concept-preview and independent-project disclosures
+## Live services
 
-## Current limitations
-This is a front-end prototype only. It does not yet include real student accounts, a database, uploads, live announcements, marketplace transactions, AI API integration, or institutional integrations. The content shown is illustrative and must not be treated as official university announcements.
+- Frontend: https://tobi-world-wide-campus.onrender.com
+- API: https://tww-campus-api.onrender.com
+- Health check: https://tww-campus-api.onrender.com/healthz
+- Source branch: `campus-platform`
 
-## Local preview
-Open `index.html` in a modern browser.
+The platform is an independent student initiative and is not represented as an official University of Ilorin service.
 
-## Next engineering milestones
-1. Audit the existing Node.js application and hosting configuration.
-2. Decide whether this prototype should remain a separate app or be integrated into the existing application.
-3. Implement backend authentication, PostgreSQL schema, role-based permissions, moderation and audit logs.
-4. Connect real, reviewed content and approved sources.
-5. Test on Android devices and low-bandwidth connections.
-6. Deploy only after the owner approves the hosting plan and any associated costs.
+## Implemented
 
+- Responsive navy-and-gold campus dashboard and mobile navigation.
+- GPA calculator and local-device study planner.
+- Student registration and sign-in with hashed passwords and signed sessions.
+- PostgreSQL-backed student accounts, academic resources, announcements and tutor audit records.
+- Role-protected administrator endpoints and one-time initial admin bootstrap.
+- Admin dashboard for publishing resource links and campus announcements.
+- Academic resource search and filtering.
+- AI tutor API integration endpoint using the OpenAI Responses API.
+- Health check, Helmet security headers, CORS allowlist, JSON size limit and API rate limiting.
+- Initial verified academic source: Faculty of Social Sciences official course outline.
+
+## Deploy architecture
+
+- Render Static Site serves `index.html`.
+- Render Node web service runs `server.js`.
+- Render PostgreSQL stores users, resources, announcements, tutor questions and app settings.
+- `campus/render.yaml` describes the API/database Blueprint and wires the internal PostgreSQL connection.
+- GitHub branch `campus-platform` is configured for automatic deployment.
+
+## Environment variables
+
+Required on the API service:
+- `DATABASE_URL` — injected from the Render PostgreSQL Blueprint.
+- `JWT_SECRET` — private signing secret.
+- `ADMIN_BOOTSTRAP_TOKEN` — private, single-use first-admin setup token.
+- `CORS_ORIGIN` — allowed frontend origin.
+- `NODE_ENV=production`.
+
+Optional for AI tutoring:
+- `OPENAI_API_KEY` — create and add privately in the Render service Environment settings.
+- `OPENAI_MODEL` — optional model override; default is `gpt-4.1-mini`.
+
+Never commit secrets to GitHub or paste them into public channels.
+
+## First administrator setup
+
+1. Open the campus website and register your own student account.
+2. Open **Admin dashboard**.
+3. Enter the email address used for that account and the private `ADMIN_BOOTSTRAP_TOKEN` from the Render API service Environment settings.
+4. Activate administrator access. The bootstrap token is single-use.
+5. Sign out and sign back in so the browser receives the administrator role.
+
+The initial setup token must be kept private. If it is lost or consumed for the wrong account, rotate it in Render and follow a controlled recovery process.
+
+## Academic resources
+
+The resource library initially links to the official Faculty of Social Sciences course outline:
+https://css.socialsciences.unilorin.edu.ng/wp-content/uploads/sites/179/2026/10/FSS-COURSE-OUTLINE.pdf
+
+Administrators can publish additional materials through HTTPS links to files they have permission to distribute. Do not upload copyrighted lecturer notes, past questions or personal student records without the necessary permission. The platform currently stores resource links and metadata; it does not yet provide a durable file-upload/object-storage service.
+
+## AI tutor
+
+The tutor endpoint is implemented but remains inactive until the owner configures an OpenAI API key and billing in the API service's private environment settings. A ChatGPT subscription does not itself supply API credits. Tutor responses are educational assistance, not official university guidance.
+
+## Operational notes
+
+- The current PostgreSQL instance uses Render's free plan and has a 30-day expiry date shown in the Render dashboard. Upgrade or migrate before expiry to avoid losing access to the database.
+- Render free web services may spin down after inactivity.
+- The AI tutor needs a separately configured API key.
+- Add and verify course resources department by department before advertising a complete library.
+- Before public launch, complete user acceptance tests, privacy notice, terms, moderation policy, backups and incident-response procedures.
+- Do not collect matriculation numbers, results, payment details or other unnecessary sensitive data.
