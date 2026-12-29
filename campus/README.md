@@ -20,6 +20,8 @@ The platform is an independent student initiative and is not represented as an o
 - Role-protected administrator endpoints and one-time initial admin bootstrap.
 - Admin dashboard for publishing resource links and campus announcements.
 - Academic resource search and filtering.
+- Private welfare and feedback messages with administrator replies.
+- Privacy notice and terms of use (drafts, pending review).
 - Searchable opportunities directory for scholarships, internships, fellowships, volunteering, competitions and graduate programmes.
 - Administrator publishing workflow for opportunities, with eligibility, deadline, application link, source link and last-verified date.
 - AI tutor API integration endpoint using the OpenAI Responses API.

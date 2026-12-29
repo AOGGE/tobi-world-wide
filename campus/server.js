@@ -57,6 +57,8 @@ CREATE INDEX IF NOT EXISTS trips_search_idx ON transport_trips(active,departure_
 CREATE INDEX IF NOT EXISTS rooms_search_idx ON hostel_rooms(active,created_at DESC);
 CREATE INDEX IF NOT EXISTS bookings_user_idx ON bookings(user_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS opportunities_public_idx ON opportunities(published,deadline,created_at DESC);
+CREATE TABLE IF NOT EXISTS feedback(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,category TEXT NOT NULL CHECK(category IN ('Welfare','Academic','Safety','Platform','Privacy','Other')),subject TEXT NOT NULL,message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','in_review','resolved')),admin_reply TEXT NOT NULL DEFAULT '',created_at TIMESTAMPTZ NOT NULL DEFAULT now(),updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS feedback_user_idx ON feedback(user_id,created_at DESC);
 INSERT INTO app_settings(key,value) VALUES('admin_bootstrap_used','false') ON CONFLICT(key) DO NOTHING;
 CREATE INDEX IF NOT EXISTS resources_search_idx ON resources(course_code,level,approved);
 CREATE INDEX IF NOT EXISTS announcements_published_idx ON announcements(published,created_at DESC);
@@ -240,5 +242,27 @@ app.post("/api/admin/assistant",auth,admin,async(req,res)=>{
  }catch(e){res.status(502).json({error:"Admin AI could not prepare a plan. Please try again later."})}
 });
 app.post("/api/tutor",auth,async(req,res)=>{const question=safe(req.body.question,5000);if(question.length<3)return res.status(400).json({error:"Enter a question for the tutor."});if(!process.env.OPENAI_API_KEY)return res.status(503).json({error:"AI tutor is not activated yet. The platform owner must configure an AI API key."});try{await pool.query("INSERT INTO tutor_logs(user_id,question) VALUES($1,$2)",[req.user.id,question]);const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",headers:{"Authorization":"Bearer "+process.env.OPENAI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:process.env.OPENAI_MODEL||"gpt-4.1-mini",instructions:"You are the TOBI WORLD WIDE CAMPUS academic tutor. Explain clearly, teach step by step, encourage academic integrity, and never invent university policies, references or results. If uncertain, say so.",input:question,max_output_tokens:900})});const data=await response.json();if(!response.ok)throw new Error(data.error?.message||"AI provider error");const answer=data.output?.flatMap(x=>x.content||[]).filter(x=>x.type==="output_text").map(x=>x.text).join("\n")||"I could not produce an answer. Please try again.";res.json({answer})}catch(e){res.status(502).json({error:"The AI tutor could not respond. Please try again later."})}});
+// Welfare and feedback: students see only their own messages; administrators see all.
+const feedbackCategories=['Welfare','Academic','Safety','Platform','Privacy','Other'],feedbackStatuses=['open','in_review','resolved'];
+app.post("/api/feedback",auth,async(req,res)=>{
+ const category=safe(req.body.category,30),subject=safe(req.body.subject,160),message=safe(req.body.message,3000);
+ if(!feedbackCategories.includes(category)||!subject||message.length<10)return res.status(400).json({error:"Choose a category, add a subject and write at least 10 characters."});
+ try{const r=await pool.query("INSERT INTO feedback(user_id,category,subject,message) VALUES($1,$2,$3,$4) RETURNING id,status,created_at",[req.user.id,category,subject,message]);res.status(201).json({feedback:r.rows[0],message:"Your message has been sent to the administrator."})}
+ catch(e){console.error("Feedback save failed",e);res.status(500).json({error:"Unable to send your message right now."})}
+});
+app.get("/api/feedback/mine",auth,async(req,res)=>{
+ try{const r=await pool.query("SELECT id,category,subject,message,status,admin_reply,created_at FROM feedback WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50",[req.user.id]);res.json({feedback:r.rows})}
+ catch(e){console.error("Feedback load failed",e);res.status(500).json({error:"Unable to load your messages."})}
+});
+app.get("/api/admin/feedback",auth,admin,async(_req,res)=>{
+ try{const r=await pool.query("SELECT f.id,f.category,f.subject,f.message,f.status,f.admin_reply,f.created_at,u.full_name,u.email FROM feedback f JOIN users u ON u.id=f.user_id ORDER BY (f.status='resolved'),f.created_at DESC LIMIT 200");res.json({feedback:r.rows})}
+ catch(e){console.error("Feedback load failed",e);res.status(500).json({error:"Unable to load feedback."})}
+});
+app.patch("/api/admin/feedback/:id",auth,admin,async(req,res)=>{
+ const status=safe(req.body.status,20),reply=safe(req.body.reply,3000);
+ if(!feedbackStatuses.includes(status)||!/^[0-9a-f-]{36}$/i.test(req.params.id))return res.status(400).json({error:"Choose a valid message and status."});
+ try{const r=await pool.query("UPDATE feedback SET status=$1,admin_reply=$2,updated_at=now() WHERE id=$3 RETURNING id,status",[status,reply,req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Message not found."});res.json({feedback:r.rows[0]})}
+ catch(e){console.error("Feedback update failed",e);res.status(500).json({error:"Unable to update the message."})}
+});
 app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:"An unexpected server error occurred."})});
 app.listen(PORT,"0.0.0.0",()=>console.log("Campus API listening on "+PORT));
