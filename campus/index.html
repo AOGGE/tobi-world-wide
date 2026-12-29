@@ -112,6 +112,68 @@
 @media(prefers-reduced-motion:reduce){.checkout-overlay,.checkout-sheet{transition:none}}
 
 .booking-history-card{display:flex;gap:13px;padding:16px 0;border-bottom:1px solid #edf0f4;animation:rise .35s both}.booking-history-card:last-child{border-bottom:0}.booking-history-icon{flex:0 0 42px;height:42px;border-radius:14px;background:#f1f4fa;display:grid;place-items:center;font-size:20px}.booking-history-main{min-width:0;flex:1}.booking-history-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.booking-history-top>b{font:800 13px Manrope;color:var(--navy)}.booking-history-main p{font-size:12px;color:#526078;margin:6px 0}.booking-history-main small{font-size:10px;color:var(--muted)}.booking-state{font-size:9px;font-weight:800;text-transform:capitalize;padding:5px 8px;border-radius:20px;background:#eef2f7;color:#536078}.booking-state.confirmed{background:#eaf7ef;color:#16714b}.booking-state.cancelled{background:#fff0ed;color:#a44738}.booking-resume{display:block;border:0;background:#fff6dd;color:#8a680d;border-radius:9px;padding:9px 12px;font-size:10px;font-weight:800;margin-top:10px}.booking-resume:hover{background:#f8e8b5}
+
+/* Student Connect premium hostel + transport experience */
+.reference-transport-shell{background:linear-gradient(180deg,#fff 0%,#f8faff 100%);border:1px solid #e5eaf2;border-radius:26px;padding:clamp(18px,3vw,34px);box-shadow:0 18px 48px rgba(11,29,58,.07)}
+.reference-transport-head{position:relative;overflow:hidden;border-radius:22px;padding:clamp(24px,4vw,38px);background:radial-gradient(circle at 88% 12%,rgba(201,162,39,.24),transparent 27%),linear-gradient(118deg,#0b1d3a 0%,#173a66 72%,#24507d 100%);color:#fff;box-shadow:0 18px 35px rgba(11,29,58,.16)}
+.reference-transport-head:after{content:"";position:absolute;width:230px;height:230px;border:1px solid #ffffff22;border-radius:50%;right:8%;top:-125px;box-shadow:0 0 0 28px #ffffff09,0 0 0 58px #ffffff06;pointer-events:none}
+.reference-transport-head>div:first-child{position:relative;z-index:1;max-width:620px}
+.reference-transport-head .booking-kicker{color:#f2d77e}
+.reference-transport-head h1,.reference-hostel-top h1{font:800 clamp(28px,4vw,43px) Manrope;letter-spacing:-.055em;line-height:1.08;margin:10px 0}
+.reference-transport-head h1{color:#fff}
+.reference-transport-head p,.reference-hostel-top p{font-size:13px;line-height:1.7;margin:0;max-width:540px}
+.reference-transport-head p{color:#d5dfed}
+.transport-mode-switch{position:relative;z-index:2;display:flex;gap:7px;flex-wrap:wrap;margin-top:24px;padding:6px;background:#ffffff14;border:1px solid #ffffff20;border-radius:16px;width:max-content;max-width:100%;backdrop-filter:blur(12px)}
+.transport-mode{border:1px solid transparent!important;border-radius:11px!important;padding:11px 15px!important;background:transparent!important;color:#e3eaf4!important;font-size:11px!important;font-weight:800!important;transition:.22s}
+.transport-mode:hover{background:#ffffff15!important;transform:translateY(-1px)}
+.transport-mode.active{background:#f4d979!important;color:#14233c!important;box-shadow:0 6px 16px #0002}
+.transport-progress{max-width:760px;margin:28px auto 20px}
+.transport-screen,.keke-map-screen{max-width:850px;border:1px solid #e4eaf2;border-radius:22px;background:#fff;box-shadow:0 12px 34px rgba(11,29,58,.06);padding:clamp(18px,3vw,28px)}
+.transport-screen-title h2{font-size:24px;letter-spacing:-.035em}
+.journey-fields input:focus,.journey-fields select:focus,.hostel-filter-inline input:focus{border-color:#c9a227;box-shadow:0 0 0 4px rgba(201,162,39,.12);outline:0}
+.journey-search-btn{border-radius:12px;background:linear-gradient(115deg,#0b1d3a,#1c416d);padding:15px;font-size:12px;box-shadow:0 9px 20px rgba(11,29,58,.15);transition:.2s}
+.journey-search-btn:hover{transform:translateY(-2px);box-shadow:0 13px 24px rgba(11,29,58,.2)}
+.reference-trip-card{border:1px solid #e7ebf2;border-radius:17px;padding:17px;box-shadow:0 5px 18px rgba(11,29,58,.035);transition:.22s}
+.reference-trip-card:hover{transform:translateY(-3px);box-shadow:0 14px 28px rgba(11,29,58,.09);border-color:#d8c47e}
+.reference-trip-card button{border-radius:11px;background:linear-gradient(110deg,#0b1d3a,#1d416d);padding:12px}
+.reference-hostel-top{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:25px;padding:clamp(24px,4vw,38px);border-radius:23px;background:radial-gradient(circle at 85% 10%,rgba(201,162,39,.2),transparent 25%),linear-gradient(118deg,#0b1d3a,#1b416d);color:#fff;box-shadow:0 18px 38px rgba(11,29,58,.14);margin-bottom:18px}
+.reference-hostel-top:after{content:"⌂";position:absolute;right:28%;bottom:-58px;font:800 190px Manrope;color:#ffffff0b;pointer-events:none}
+.reference-hostel-top>div{position:relative;z-index:1}
+.reference-hostel-top .booking-kicker{color:#f1d77b}
+.reference-hostel-top h1{color:#fff}
+.reference-hostel-top p{color:#d8e1ef}
+.hostel-filter-inline{display:flex;align-items:end;gap:9px;min-width:min(360px,42%);position:relative;z-index:2;padding:12px;background:#ffffff13;border:1px solid #ffffff24;border-radius:16px;backdrop-filter:blur(12px)}
+.hostel-filter-inline label{display:grid;gap:7px;flex:1;color:#f1d77b;font-size:10px;font-weight:800}
+.hostel-filter-inline input{width:100%;min-width:0;border:1px solid #ffffff35;border-radius:10px;padding:12px;background:#fffffffa;color:#15243b;font:500 12px "DM Sans"}
+.hostel-filter-inline .btn-gold{height:40px;white-space:nowrap}
+.hostel-type-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid #e7ebf2;border-radius:16px;padding:13px 15px;margin:0 0 15px;box-shadow:0 5px 18px rgba(11,29,58,.035)}
+.hostel-type-row>span{font-size:9px;font-weight:800;letter-spacing:.12em;color:#8a94a5}
+.hostel-type-row .filter-pills{display:flex;gap:6px;flex-wrap:wrap;margin-right:10px}
+.hostel-type-row .filter-pill{border:1px solid #e6eaf0;border-radius:20px;background:#fff;color:#657187;padding:8px 12px;font-size:10px;font-weight:700;transition:.2s}
+.hostel-type-row .filter-pill:hover{border-color:#d7c17a;color:#14233c}
+.hostel-type-row .filter-pill.active{background:#0b1d3a;border-color:#0b1d3a;color:#fff;box-shadow:0 4px 12px #0b1d3a20}
+#hostelResultCount{display:inline-flex;margin:0 0 12px;padding:8px 12px;background:#fbf5df;border:1px solid #f0e5bd}
+.hostel-directory-wrap{padding:clamp(14px,2.4vw,24px);border:1px solid #e7ebf2;border-radius:21px;background:#fff;box-shadow:0 12px 32px rgba(11,29,58,.045)}
+.hostel-directory-summary h2{font-size:23px;letter-spacing:-.035em}
+.hostel-directory-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.hostel-directory-card{border-radius:19px;box-shadow:0 5px 18px rgba(11,29,58,.04);transition:transform .25s,box-shadow .25s,border-color .25s}
+.hostel-directory-card:hover{transform:translateY(-5px);box-shadow:0 17px 32px rgba(11,29,58,.11);border-color:#d8c47e}
+.hostel-directory-photo{height:190px;transition:filter .25s}
+.hostel-directory-card:hover .hostel-directory-photo{filter:saturate(1.08)}
+.hostel-directory-body{padding:17px}
+.hostel-directory-body h3{font-size:16px;letter-spacing:-.025em}
+.hostel-directory-meta{font-size:11px;gap:8px}
+.hostel-directory-foot{margin-top:15px;padding-top:14px}
+.hostel-directory-foot button{border-radius:10px;padding:10px 13px;transition:.2s}
+.hostel-directory-foot button:hover{background:#c9a227;color:#10213b;transform:translateY(-1px)}
+.hostel-directory-note,.hostel-disclaimer{line-height:1.75}
+.hostel-detail-modal.open{backdrop-filter:blur(7px)}
+.hostel-detail-box{border-radius:23px;box-shadow:0 28px 90px #07172c35}
+.checkout-sheet{border-radius:24px 24px 0 0}
+@media(max-width:900px){.reference-hostel-top{align-items:stretch;flex-direction:column}.hostel-filter-inline{min-width:0;width:100%}.hostel-directory-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.reference-transport-shell{padding:11px;border-radius:18px}.reference-transport-head{padding:23px 18px;border-radius:18px}.transport-mode-switch{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.transport-mode{padding:10px 5px!important;font-size:9px!important}.transport-progress{gap:7px}.transport-step{font-size:10px}.transport-step small{display:block;margin:3px 0 0}.reference-hostel-top{padding:23px 18px;border-radius:18px}.hostel-filter-inline{display:grid;grid-template-columns:1fr auto}.hostel-type-row{gap:8px;padding:12px}.hostel-type-row>span{width:100%;margin-top:4px}.hostel-type-row .filter-pills{margin:0 0 5px}.hostel-directory-grid{grid-template-columns:1fr;gap:13px}.hostel-directory-photo{height:205px}.hostel-directory-body{padding:15px}.hostel-directory-summary h2{font-size:20px}}
+@media(prefers-reduced-motion:reduce){.reference-trip-card,.hostel-directory-card,.journey-search-btn,.hostel-directory-foot button{transition:none}}
+
 </style>
 </head>
 <body>
@@ -210,7 +272,7 @@
 <section class="view" id="terms"><div class="heading"><div><div class="eyebrow">Last updated 29 December 2026</div><h1>Terms of use</h1></div></div><div class="panel" style="max-width:850px"><h3 style="color:var(--navy)">Independent service</h3><p style="font-size:13px;line-height:1.7">This is not an official University of Ilorin service. Always confirm academic, fee, hostel and deadline information with the official source.</p><h3 style="color:var(--navy)">Your account</h3><p style="font-size:13px;line-height:1.7">Give accurate details, keep your password private and use only your own account.</p><h3 style="color:var(--navy)">Acceptable use</h3><p style="font-size:13px;line-height:1.7">Do not post abusive, false or unlawful content, impersonate anyone, try to break into the platform, or share material you have no permission to share.</p><h3 style="color:var(--navy)">Listings and opportunities</h3><p style="font-size:13px;line-height:1.7">Listings are information only. We do not guarantee availability, selection or a provider. Do not send money to anyone because of a listing without checking it yourself.</p><h3 style="color:var(--navy)">Payments</h3><p style="font-size:13px;line-height:1.7">Online payment is not open. Do not pay anyone on the strength of a booking hold.</p><h3 style="color:var(--navy)">AI tutor</h3><p style="font-size:13px;line-height:1.7">Answers can be wrong. Check them against your course materials.</p><h3 style="color:var(--navy)">Changes and removal</h3><p style="font-size:13px;line-height:1.7">Features may change or stop. Accounts that break these terms may be suspended.</p><h3 style="color:var(--navy)">Questions</h3><p style="font-size:13px;line-height:1.7">Send a message under <b>Student support</b> and choose the Privacy category.</p></div></section>
   <section class="view" id="transport">
 <div class="reference-transport-shell">
-<div class="reference-transport-head"><div><span class="booking-kicker">UNILORIN CAMPUS TRANSPORT</span><h1>Book tickets for your next trip.</h1><p>Choose your ride, find a trip and reserve seats.</p></div><div class="transport-mode-switch"><button class="transport-mode active" data-transport-type="bus" type="button">🚌 Bus</button><button class="transport-mode" data-transport-type="tricycle" type="button">🚐 Korope</button><button class="transport-mode" data-transport-type="keke" type="button">🛺 Okeke na Pep</button></div></div>
+<div class="reference-transport-head"><div><span class="booking-kicker">UNILORIN CAMPUS TRANSPORT</span><h1>Your campus journey, made simple.</h1><p>Compare available rides, choose your route and reserve your seat with confidence.</p></div><div class="transport-mode-switch"><button class="transport-mode active" data-transport-type="bus" type="button">🚌 Bus</button><button class="transport-mode" data-transport-type="tricycle" type="button">🚐 Korope</button><button class="transport-mode" data-transport-type="keke" type="button">🛺 Okeke na Pep</button></div></div>
 <div class="transport-progress"><span class="transport-step active" data-step-label="1">01 <small>Journey</small></span><i></i><span class="transport-step" data-step-label="2">02 <small>Trips</small></span><i></i><span class="transport-step" data-step-label="3">03 <small>Select seat</small></span></div>
 <div class="transport-screen active" id="transportScreenSearch"><div class="transport-screen-title"><span>PLAN YOUR JOURNEY</span><h2>Where would you like to go?</h2></div><div class="journey-toggle"><button class="active" data-trip-mode="oneway" type="button">One Way</button><button data-trip-mode="roundtrip" type="button">Round Trip</button></div><div class="journey-fields"><label>Journey area<select id="journeyArea"><option value="both">Inside campus & off campus</option><option value="inside">Inside campus</option><option value="outside">Off campus</option></select></label><label>From<input id="tripOrigin" placeholder="Departure point"></label><button id="swapTripRoute" class="journey-swap" type="button" aria-label="Swap locations">⇅</button><label>To<input id="tripDestination" placeholder="Destination"></label><label>Date<input id="tripDate" type="date"></label><label id="returnDateWrap" hidden>Returning<input id="tripReturnDate" type="date"></label><label>Passengers<select id="tripPassengers"><option value="1">1 passenger</option><option value="2">2 passengers</option><option value="3">3 passengers</option><option value="4">4 passengers</option><option value="5">5 passengers</option></select></label></div><button id="findTrips" class="journey-search-btn" type="button">⌕ &nbsp; Search for Trips</button></div>
 <div class="keke-map-screen" id="transportScreenBusKorope">
@@ -243,7 +305,7 @@
 <form id="delayReportForm" class="panel" style="display:none;margin-top:12px;gap:10px"><h3 style="font:800 15px Manrope;color:var(--navy);margin:0">Report a transport delay</h3><label>Route or location<input name="route" required maxlength="180" placeholder="e.g. New Park to Admin Block"></label><label>What happened?<textarea name="details" required maxlength="1000" placeholder="Describe the delay and any useful details" style="width:100%;min-height:85px;border:1px solid var(--line);border-radius:11px;padding:12px;font:inherit"></textarea></label><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn-gold" type="submit">Submit report</button><button class="filter-pill" type="button" id="cancelDelayReport">Cancel</button></div><p id="delayReportMessage" role="status" style="font-size:11px;color:var(--muted)"></p></form>
 </div></section>
 <section class="view" id="hostels">
-<div class="reference-hostel-top"><div><span class="booking-kicker">UNILORIN STUDENT ACCOMMODATION</span><h1>Find your student home.</h1><p>Explore rooms and accommodation around the University of Ilorin.</p></div><div class="hostel-filter-inline"><label>Search accommodation<input id="hostelSearch" placeholder="Hostel name or location"></label><button class="btn-gold" id="findHostels" type="button">Search</button></div></div>
+<div class="reference-hostel-top"><div><span class="booking-kicker">UNILORIN STUDENT ACCOMMODATION</span><h1>Find a place that feels like home.</h1><p>Discover student residences, compare options and explore available rooms around UNILORIN.</p></div><div class="hostel-filter-inline"><label>Search accommodation<input id="hostelSearch" placeholder="Hostel name or location"></label><button class="btn-gold" id="findHostels" type="button">Search</button></div></div>
 <div class="hostel-type-row"><span>HOSTEL TYPE</span><div class="filter-pills"><button type="button" class="filter-pill active" data-hostel-type="">All</button><button type="button" class="filter-pill" data-hostel-type="school">School hostel</button><button type="button" class="filter-pill" data-hostel-type="private">Private hostel</button></div><span>GENDER</span><div class="filter-pills"><button type="button" class="filter-pill active" data-hostel-gender="">All</button><button type="button" class="filter-pill" data-hostel-gender="male">Male</button><button type="button" class="filter-pill" data-hostel-gender="female">Female</button><button type="button" class="filter-pill" data-hostel-gender="not_stated">Not stated</button></div></div>
 <div id="hostelResultCount" class="hostel-directory-count" aria-live="polite">Loading hostel directory…</div><div class="reference-hostel-layout" id="hostelResults"><div class="hostel-empty"><div class="hostel-empty-icon">⌂</div><h2>Explore UNILORIN hostels</h2><p>Browse university halls and private hostels on campus. Select a card to see its details.</p></div></div>
 <p class="hostel-disclaimer">Accommodation details and availability must be confirmed with the provider before payment.</p>
