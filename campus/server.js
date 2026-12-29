@@ -5,7 +5,7 @@ import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import pg from "pg";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 
 const app=express(),{Pool}=pg;
 const PORT=process.env.PORT||10000;
@@ -14,7 +14,7 @@ const JWT_SECRET=process.env.JWT_SECRET;
 if(!JWT_SECRET) throw new Error("JWT_SECRET is required");
 app.use(helmet({crossOriginResourcePolicy:{policy:"cross-origin"}}));
 app.use(cors({origin:process.env.CORS_ORIGIN?.split(",")||true}));
-app.use(express.json({limit:"1mb"}));
+app.use(express.json({limit:"1mb",verify:(req,_res,buf)=>{req.rawBody=Buffer.from(buf)}}));
 app.use("/api",rateLimit({windowMs:15*60*1000,limit:180,standardHeaders:true,legacyHeaders:false}));
 app.use("/api/auth",rateLimit({windowMs:15*60*1000,limit:20,standardHeaders:true,legacyHeaders:false}));
 const schema=`
@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS opportunities(
 CREATE TABLE IF NOT EXISTS providers(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),user_id UUID REFERENCES users(id),name TEXT NOT NULL,provider_type TEXT NOT NULL CHECK(provider_type IN ('transport','hostel')),phone TEXT NOT NULL,approved BOOLEAN NOT NULL DEFAULT false,created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS transport_trips(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),provider_id UUID NOT NULL REFERENCES providers(id),origin TEXT NOT NULL,destination TEXT NOT NULL,departure_at TIMESTAMPTZ NOT NULL,fare_kobo INTEGER NOT NULL CHECK(fare_kobo>0),capacity INTEGER NOT NULL CHECK(capacity>0),seats_remaining INTEGER NOT NULL CHECK(seats_remaining>=0),description TEXT DEFAULT '',active BOOLEAN NOT NULL DEFAULT false,created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS hostel_rooms(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),provider_id UUID NOT NULL REFERENCES providers(id),hostel_name TEXT NOT NULL,address TEXT NOT NULL,room_type TEXT NOT NULL,price_kobo INTEGER NOT NULL CHECK(price_kobo>0),beds_available INTEGER NOT NULL CHECK(beds_available>=0),facilities TEXT DEFAULT '',description TEXT DEFAULT '',active BOOLEAN NOT NULL DEFAULT false,created_at TIMESTAMPTZ NOT NULL DEFAULT now());
-CREATE TABLE IF NOT EXISTS bookings(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),user_id UUID NOT NULL REFERENCES users(id),provider_id UUID NOT NULL REFERENCES providers(id),service_type TEXT NOT NULL CHECK(service_type IN ('transport','hostel')),trip_id UUID REFERENCES transport_trips(id),room_id UUID REFERENCES hostel_rooms(id),quantity INTEGER NOT NULL CHECK(quantity>0),amount_kobo INTEGER NOT NULL CHECK(amount_kobo>0),commission_bps INTEGER NOT NULL DEFAULT 500 CHECK(commission_bps BETWEEN 0 AND 3000),commission_kobo INTEGER NOT NULL CHECK(commission_kobo>=0),provider_due_kobo INTEGER NOT NULL CHECK(provider_due_kobo>=0),payment_status TEXT NOT NULL DEFAULT 'pending' CHECK(payment_status IN ('pending','paid','failed','refunded')),booking_status TEXT NOT NULL DEFAULT 'awaiting_payment' CHECK(booking_status IN ('awaiting_payment','confirmed','cancelled','completed')),payment_reference TEXT UNIQUE,created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS bookings(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),user_id UUID NOT NULL REFERENCES users(id),provider_id UUID NOT NULL REFERENCES providers(id),service_type TEXT NOT NULL CHECK(service_type IN ('transport','hostel')),trip_id UUID REFERENCES transport_trips(id),room_id UUID REFERENCES hostel_rooms(id),quantity INTEGER NOT NULL CHECK(quantity>0),amount_kobo INTEGER NOT NULL CHECK(amount_kobo>0),commission_bps INTEGER NOT NULL DEFAULT 500 CHECK(commission_bps BETWEEN 0 AND 3000),commission_kobo INTEGER NOT NULL CHECK(commission_kobo>=0),provider_due_kobo INTEGER NOT NULL CHECK(provider_due_kobo>=0),payment_status TEXT NOT NULL DEFAULT 'pending' CHECK(payment_status IN ('pending','paid','failed','refunded')),booking_status TEXT NOT NULL DEFAULT 'awaiting_payment' CHECK(booking_status IN ('awaiting_payment','confirmed','cancelled','completed')),payment_reference TEXT UNIQUE,expires_at TIMESTAMPTZ,created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS trips_search_idx ON transport_trips(active,departure_at);
 CREATE INDEX IF NOT EXISTS rooms_search_idx ON hostel_rooms(active,created_at DESC);
 CREATE INDEX IF NOT EXISTS bookings_user_idx ON bookings(user_id,created_at DESC);
@@ -58,6 +59,45 @@ await pool.query(schema);
 const cleanUser=u=>({id:u.id,email:u.email,fullName:u.full_name,faculty:u.faculty,department:u.department,level:u.level,role:u.role});
 function auth(req,res,next){try{const h=req.headers.authorization||"";const token=h.startsWith("Bearer ")?h.slice(7):"";req.user=jwt.verify(token,JWT_SECRET);next()}catch{return res.status(401).json({error:"Please sign in to continue."})}}
 function admin(req,res,next){if(req.user?.role!=="admin")return res.status(403).json({error:"Administrator access required."});next()}
+
+async function releaseExpiredHolds(){
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const expired=await client.query("SELECT id,service_type,trip_id,room_id,quantity FROM bookings WHERE booking_status='awaiting_payment' AND expires_at IS NOT NULL AND expires_at<=now() FOR UPDATE SKIP LOCKED LIMIT 50");
+  for(const b of expired.rows){
+   if(b.service_type==="transport"&&b.trip_id) await client.query("UPDATE transport_trips SET seats_remaining=LEAST(capacity,seats_remaining+$1) WHERE id=$2",[b.quantity,b.trip_id]);
+   if(b.service_type==="hostel"&&b.room_id) await client.query("UPDATE hostel_rooms SET beds_available=beds_available+$1 WHERE id=$2",[b.quantity,b.room_id]);
+   await client.query("UPDATE bookings SET booking_status='cancelled' WHERE id=$1 AND payment_status='pending'",[b.id]);
+  }
+  await client.query("COMMIT");
+ }catch(e){await client.query("ROLLBACK");throw e}finally{client.release()}
+}
+async function settlePaystackReference(reference){
+ const response=await fetch("https://api.paystack.co/transaction/verify/"+encodeURIComponent(reference),{headers:{Authorization:"Bearer "+process.env.PAYSTACK_SECRET_KEY}});
+ const data=await response.json();
+ if(!response.ok||!data.status) throw new Error("Paystack verification failed.");
+ const tx=data.data;
+ if(tx.status!=="success"||tx.currency!=="NGN") return {verified:false};
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const found=await client.query("SELECT * FROM bookings WHERE payment_reference=$1 FOR UPDATE",[reference]);
+  if(!found.rowCount){await client.query("ROLLBACK");return {verified:false,error:"Booking not found."}}
+  const b=found.rows[0];
+  if(Number(tx.amount)!==Number(b.amount_kobo)){await client.query("ROLLBACK");return {verified:false,error:"Amount mismatch."}}
+  if(b.payment_status==="paid"){await client.query("COMMIT");return {verified:true,bookingId:b.id,bookingStatus:b.booking_status}}
+  if(b.booking_status!=="awaiting_payment"||(b.expires_at&&new Date(b.expires_at).getTime()<=Date.now())){
+   await client.query("UPDATE bookings SET payment_status='paid',booking_status='cancelled' WHERE id=$1",[b.id]);
+   await client.query("COMMIT");
+   return {verified:true,bookingId:b.id,bookingStatus:"cancelled",refundRequired:true};
+  }
+  await client.query("UPDATE bookings SET payment_status='paid',booking_status='confirmed' WHERE id=$1",[b.id]);
+  await client.query("COMMIT");
+  return {verified:true,bookingId:b.id,bookingStatus:"confirmed"};
+ }catch(e){await client.query("ROLLBACK");throw e}finally{client.release()}
+}
+
 const safe=(s,max=180)=>typeof s==="string"?s.trim().slice(0,max):"";
 app.get("/healthz",async(_req,res)=>{try{await pool.query("SELECT 1");res.json({ok:true,service:"TOBI WORLD WIDE CAMPUS API"})}catch{res.status(503).json({ok:false})}});
 app.post("/api/auth/register",async(req,res)=>{try{const fullName=safe(req.body.fullName,100),email=safe(req.body.email,180).toLowerCase(),password=String(req.body.password||""),faculty=safe(req.body.faculty,120),department=safe(req.body.department,120),level=safe(req.body.level,30);if(!fullName||!email.includes("@")||password.length<10||!faculty||!department||!level)return res.status(400).json({error:"Complete all fields. Password must be at least 10 characters."});const hash=await bcrypt.hash(password,12);const q=await pool.query("INSERT INTO users(email,password_hash,full_name,faculty,department,level) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",[email,hash,fullName,faculty,department,level]);const user=cleanUser(q.rows[0]),token=jwt.sign({id:user.id,email:user.email,role:user.role},JWT_SECRET,{expiresIn:"7d"});res.status(201).json({token,user})}catch(e){res.status(e.code==="23505"?409:500).json({error:e.code==="23505"?"An account with this email already exists.":"Unable to create account right now."})}});
@@ -83,9 +123,52 @@ app.post("/api/admin/opportunities",auth,admin,async(req,res)=>{
  res.status(201).json({opportunity:r.rows[0]});
 });
 // Booking marketplace: public listings, authenticated reservation requests, and admin/provider approval.
-app.get("/api/transport/trips",async(req,res)=>{const origin=safe(req.query.origin,120),destination=safe(req.query.destination,120);const r=await pool.query("SELECT t.id,t.origin,t.destination,t.departure_at,t.fare_kobo,t.seats_remaining,t.description,p.name AS provider_name FROM transport_trips t JOIN providers p ON p.id=t.provider_id WHERE t.active=true AND p.approved=true AND t.seats_remaining>0 AND ($1='' OR t.origin ILIKE '%'||$1||'%') AND ($2='' OR t.destination ILIKE '%'||$2||'%') AND t.departure_at>now() ORDER BY t.departure_at LIMIT 100",[origin,destination]);res.json({trips:r.rows})});
-app.get("/api/hostels/rooms",async(req,res)=>{const q=safe(req.query.q,120);const r=await pool.query("SELECT h.id,h.hostel_name,h.address,h.room_type,h.price_kobo,h.beds_available,h.facilities,h.description,p.name AS provider_name FROM hostel_rooms h JOIN providers p ON p.id=h.provider_id WHERE h.active=true AND p.approved=true AND h.beds_available>0 AND ($1='' OR h.hostel_name ILIKE '%'||$1||'%' OR h.address ILIKE '%'||$1||'%') ORDER BY h.created_at DESC LIMIT 100",[q]);res.json({rooms:r.rows})});
-app.post("/api/bookings",auth,async(req,res)=>{const type=safe(req.body.serviceType,20),itemId=safe(req.body.itemId,50),qty=Math.max(1,Math.min(5,Number(req.body.quantity)||1));if(!['transport','hostel'].includes(type)||!itemId)return res.status(400).json({error:"Choose a valid listing."});const client=await pool.connect();try{await client.query("BEGIN");let item,providerId,amount;if(type==='transport'){const r=await client.query("SELECT id,provider_id,fare_kobo,seats_remaining FROM transport_trips WHERE id=$1 AND active=true FOR UPDATE",[itemId]);item=r.rows[0];if(!item||item.seats_remaining<qty)throw Object.assign(new Error("Not enough seats are available."),{status:409});await client.query("UPDATE transport_trips SET seats_remaining=seats_remaining-$1 WHERE id=$2",[qty,itemId]);providerId=item.provider_id;amount=item.fare_kobo*qty}else{const r=await client.query("SELECT id,provider_id,price_kobo,beds_available FROM hostel_rooms WHERE id=$1 AND active=true FOR UPDATE",[itemId]);item=r.rows[0];if(!item||item.beds_available<qty)throw Object.assign(new Error("Not enough beds are available."),{status:409});await client.query("UPDATE hostel_rooms SET beds_available=beds_available-$1 WHERE id=$2",[qty,itemId]);providerId=item.provider_id;amount=item.price_kobo*qty}const commission=Math.round(amount*0.05),due=amount-commission;const b=await client.query("INSERT INTO bookings(user_id,provider_id,service_type,trip_id,room_id,quantity,amount_kobo,commission_kobo,provider_due_kobo) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,service_type,amount_kobo,commission_kobo,provider_due_kobo,payment_status,booking_status,created_at",[req.user.id,providerId,type,type==='transport'?itemId:null,type==='hostel'?itemId:null,qty,amount,commission,due]);await client.query("COMMIT");res.status(201).json({booking:b.rows[0],message:"Reservation created. Payment gateway is not yet activated; this reservation is not confirmed and no money has been charged."})}catch(e){await client.query("ROLLBACK");res.status(e.status||500).json({error:e.status?e.message:"Unable to create reservation."})}finally{client.release()}});
+app.get("/api/transport/trips",async(req,res)=>{await releaseExpiredHolds();const origin=safe(req.query.origin,120),destination=safe(req.query.destination,120);const r=await pool.query("SELECT t.id,t.origin,t.destination,t.departure_at,t.fare_kobo,t.seats_remaining,t.description,p.name AS provider_name FROM transport_trips t JOIN providers p ON p.id=t.provider_id WHERE t.active=true AND p.approved=true AND t.seats_remaining>0 AND ($1='' OR t.origin ILIKE '%'||$1||'%') AND ($2='' OR t.destination ILIKE '%'||$2||'%') AND t.departure_at>now() ORDER BY t.departure_at LIMIT 100",[origin,destination]);res.json({trips:r.rows})});
+app.get("/api/hostels/rooms",async(req,res)=>{await releaseExpiredHolds();const q=safe(req.query.q,120);const r=await pool.query("SELECT h.id,h.hostel_name,h.address,h.room_type,h.price_kobo,h.beds_available,h.facilities,h.description,p.name AS provider_name FROM hostel_rooms h JOIN providers p ON p.id=h.provider_id WHERE h.active=true AND p.approved=true AND h.beds_available>0 AND ($1='' OR h.hostel_name ILIKE '%'||$1||'%' OR h.address ILIKE '%'||$1||'%') ORDER BY h.created_at DESC LIMIT 100",[q]);res.json({rooms:r.rows})});
+app.post("/api/bookings",auth,async(req,res)=>{await releaseExpiredHolds();const type=safe(req.body.serviceType,20),itemId=safe(req.body.itemId,50),qty=Math.max(1,Math.min(5,Number(req.body.quantity)||1));if(!['transport','hostel'].includes(type)||!itemId)return res.status(400).json({error:"Choose a valid listing."});const client=await pool.connect();try{await client.query("BEGIN");let item,providerId,amount;if(type==='transport'){const r=await client.query("SELECT id,provider_id,fare_kobo,seats_remaining FROM transport_trips WHERE id=$1 AND active=true FOR UPDATE",[itemId]);item=r.rows[0];if(!item||item.seats_remaining<qty)throw Object.assign(new Error("Not enough seats are available."),{status:409});await client.query("UPDATE transport_trips SET seats_remaining=seats_remaining-$1 WHERE id=$2",[qty,itemId]);providerId=item.provider_id;amount=item.fare_kobo*qty}else{const r=await client.query("SELECT id,provider_id,price_kobo,beds_available FROM hostel_rooms WHERE id=$1 AND active=true FOR UPDATE",[itemId]);item=r.rows[0];if(!item||item.beds_available<qty)throw Object.assign(new Error("Not enough beds are available."),{status:409});await client.query("UPDATE hostel_rooms SET beds_available=beds_available-$1 WHERE id=$2",[qty,itemId]);providerId=item.provider_id;amount=item.price_kobo*qty}const commission=Math.round(amount*0.05),due=amount-commission;const b=await client.query("INSERT INTO bookings(user_id,provider_id,service_type,trip_id,room_id,quantity,amount_kobo,commission_kobo,provider_due_kobo,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,now()+interval '15 minutes') RETURNING id,service_type,amount_kobo,commission_kobo,provider_due_kobo,payment_status,booking_status,expires_at,created_at",[req.user.id,providerId,type,type==='transport'?itemId:null,type==='hostel'?itemId:null,qty,amount,commission,due]);await client.query("COMMIT");res.status(201).json({booking:b.rows[0],message:"A 15-minute reservation hold has been created. Complete payment before it expires."})}catch(e){await client.query("ROLLBACK");res.status(e.status||500).json({error:e.status?e.message:"Unable to create reservation."})}finally{client.release()}});
+
+app.post("/api/payments/paystack/initialize",auth,async(req,res)=>{
+ if(!process.env.PAYSTACK_SECRET_KEY)return res.status(503).json({error:"Paystack is not configured yet. No payment has been taken."});
+ const id=safe(req.body.bookingId,50);
+ const r=await pool.query("SELECT b.id,b.amount_kobo,b.payment_status,b.booking_status,b.expires_at,u.email FROM bookings b JOIN users u ON u.id=b.user_id WHERE b.id=$1 AND b.user_id=$2",[id,req.user.id]);
+ if(!r.rowCount)return res.status(404).json({error:"Booking not found."});
+ const b=r.rows[0];
+ if(b.payment_status!=="pending"||b.booking_status!=="awaiting_payment"||!b.expires_at||new Date(b.expires_at).getTime()<=Date.now())return res.status(409).json({error:"This reservation hold has expired. Please make a new booking."});
+ const reference=b.id+"-"+randomUUID();
+ const callback=process.env.PAYSTACK_CALLBACK_URL||"https://tobi-world-wide-campus.onrender.com/?payment=paystack";
+ try{
+  const response=await fetch("https://api.paystack.co/transaction/initialize",{method:"POST",headers:{Authorization:"Bearer "+process.env.PAYSTACK_SECRET_KEY,"Content-Type":"application/json"},body:JSON.stringify({email:b.email,amount:b.amount_kobo,reference,callback_url:callback,metadata:{bookingId:b.id,service:"UNILORIN STUDENT CONNECT"}})});
+  const data=await response.json();
+  if(!response.ok||!data.status)return res.status(502).json({error:data.message||"Paystack could not initialise this payment."});
+  await pool.query("UPDATE bookings SET payment_reference=$1 WHERE id=$2 AND payment_status='pending' AND booking_status='awaiting_payment'",[reference,b.id]);
+  res.json({authorizationUrl:data.data.authorization_url,reference,expiresAt:b.expires_at});
+ }catch{return res.status(502).json({error:"Unable to connect to Paystack. Please try again."})}
+});
+app.post("/api/payments/paystack/verify",auth,async(req,res)=>{
+ if(!process.env.PAYSTACK_SECRET_KEY)return res.status(503).json({error:"Paystack is not configured yet."});
+ const reference=safe(req.body.reference,180);
+ const owner=await pool.query("SELECT id FROM bookings WHERE payment_reference=$1 AND user_id=$2",[reference,req.user.id]);
+ if(!owner.rowCount)return res.status(404).json({error:"Payment reference not found."});
+ try{
+  const result=await settlePaystackReference(reference);
+  if(result.refundRequired)return res.status(409).json({error:"Payment arrived after the reservation expired. The booking was not confirmed; a refund is required.",refundRequired:true});
+  if(!result.verified)return res.status(402).json({error:"Payment has not been verified as successful."});
+  res.json({message:"Payment verified and booking confirmed.",bookingId:result.bookingId,bookingStatus:result.bookingStatus});
+ }catch{return res.status(502).json({error:"Payment verification is temporarily unavailable."})}
+});
+app.post("/api/payments/paystack/webhook",async(req,res)=>{
+ const secret=process.env.PAYSTACK_SECRET_KEY,signature=req.headers["x-paystack-signature"];
+ if(!secret||!signature||!req.rawBody)return res.sendStatus(401);
+ const expected=createHmac("sha512",secret).update(req.rawBody).digest("hex");
+ const a=Buffer.from(String(signature)),b=Buffer.from(expected);
+ if(a.length!==b.length||!timingSafeEqual(a,b))return res.sendStatus(401);
+ const event=req.body;
+ if(event?.event==="charge.success"&&event?.data?.reference){
+  try{await settlePaystackReference(safe(event.data.reference,180))}catch(e){console.error("Paystack webhook processing failed",e)}
+ }
+ res.sendStatus(200);
+});
+
 app.get("/api/bookings/mine",auth,async(req,res)=>{const r=await pool.query("SELECT id,service_type,quantity,amount_kobo,commission_kobo,provider_due_kobo,payment_status,booking_status,created_at FROM bookings WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100",[req.user.id]);res.json({bookings:r.rows})});
 app.get("/api/admin/bookings",auth,admin,async(_req,res)=>{const r=await pool.query("SELECT b.id,b.service_type,b.amount_kobo,b.commission_kobo,b.provider_due_kobo,b.payment_status,b.booking_status,b.created_at,u.full_name,p.name AS provider_name FROM bookings b JOIN users u ON u.id=b.user_id JOIN providers p ON p.id=b.provider_id ORDER BY b.created_at DESC LIMIT 200");res.json({bookings:r.rows})});
 app.post("/api/admin/providers",auth,admin,async(req,res)=>{const name=safe(req.body.name,160),type=safe(req.body.providerType,20),phone=safe(req.body.phone,30);if(!name||!phone||!['transport','hostel'].includes(type))return res.status(400).json({error:"Enter provider name, phone and valid provider type."});const r=await pool.query("INSERT INTO providers(name,provider_type,phone,approved) VALUES($1,$2,$3,true) RETURNING *",[name,type,phone]);res.status(201).json({provider:r.rows[0]})});
