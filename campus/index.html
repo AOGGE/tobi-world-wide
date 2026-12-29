@@ -88,6 +88,52 @@
 
 
 /* Secure booking checkout */
+
+/* TWW handcrafted motion and finish */
+:root{--ease-out:cubic-bezier(.22,1,.36,1);--ease-smooth:cubic-bezier(.2,.75,.25,1)}
+html{scroll-padding-top:24px}
+body{background-color:#f4f6fa;background-image:radial-gradient(ellipse at 8% 0%,rgba(201,162,39,.055),transparent 32%),radial-gradient(ellipse at 92% 22%,rgba(42,83,132,.055),transparent 30%)}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;opacity:.2;background-image:linear-gradient(rgba(11,29,58,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(11,29,58,.025) 1px,transparent 1px);background-size:34px 34px}
+::selection{background:#d9bd63;color:#10213b}
+:focus-visible{outline:3px solid #d7b84f!important;outline-offset:3px}
+::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-track{background:#eef1f5}::-webkit-scrollbar-thumb{background:#b9c2d0;border:2px solid #eef1f5;border-radius:20px}::-webkit-scrollbar-thumb:hover{background:#8997aa}
+.sidebar{background:linear-gradient(165deg,#0a1a34 0%,#10284b 58%,#0b1d3a 100%);box-shadow:12px 0 35px rgba(7,20,42,.07)}
+.brand-mark{position:relative;overflow:hidden}.brand-mark:after{content:"";position:absolute;inset:-60% auto -60% -55%;width:35%;transform:rotate(25deg);background:#fff8;animation:brandShine 5.5s ease-in-out infinite}
+.nav button{position:relative;overflow:hidden;transition:background .25s var(--ease-out),transform .25s var(--ease-out),color .25s}.nav button:after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent,#ffffff0c,transparent);transform:translateX(-110%);transition:transform .55s var(--ease-out)}.nav button:hover:after{transform:translateX(110%)}
+.main{animation:mainIn .65s var(--ease-out) both}
+.topbar{position:relative}.crumb{letter-spacing:.015em}.icon-btn,.avatar{transition:transform .25s var(--ease-out),box-shadow .25s,border-color .25s}.icon-btn:hover{transform:translateY(-2px);border-color:#d7c477;box-shadow:0 8px 20px #10234210}.avatar:hover{transform:scale(1.05)}
+.heading h1,.reference-hostel-top h1,.reference-transport-head h1{letter-spacing:-.055em}
+.hero{isolation:isolate;background:linear-gradient(112deg,#091a34 0%,#102d55 53%,#244b78 100%);box-shadow:0 22px 54px rgba(11,29,58,.18)}
+.hero:before{animation:heroHalo 14s ease-in-out infinite alternate}.hero-content{animation:contentIn .8s .08s var(--ease-out) both}
+.hero-tag{backdrop-filter:blur(8px)}.hero h2{letter-spacing:-.055em}.hero p{max-width:475px}
+.orbit{animation:spin 26s linear infinite}.cap{animation:float 5s ease-in-out infinite}
+.stat,.panel,.quick,.service-card,.trip-card,.hostel-listing,.reference-hostel-layout{transition:transform .35s var(--ease-out),box-shadow .35s var(--ease-out),border-color .3s}
+.stat:hover,.quick:hover,.service-card:hover,.trip-card:hover,.hostel-listing:hover{transform:translateY(-5px)}
+.panel{box-shadow:0 7px 25px rgba(16,35,66,.035)}
+.quick{isolation:isolate}.quick:before{content:"";position:absolute;inset:0;background:linear-gradient(130deg,#fff0,#fff8);opacity:0;transition:opacity .3s;z-index:0}.quick:hover:before{opacity:1}
+.btn-gold,.service-tab,.filter-pill,.resource-tab,.trip-mode-btn,.hostel-actions button,.hostel-booking-price button{transition:transform .2s var(--ease-out),box-shadow .2s,background .2s,border-color .2s}.btn-gold:active,.service-tab:active,.filter-pill:active,.resource-tab:active,.trip-mode-btn:active{transform:scale(.97)}
+.btn-gold{background:linear-gradient(120deg,#f0d77b 0%,#d2ad3d 52%,#c49a24 100%);background-size:160% 100%;background-position:0 50%}.btn-gold:hover{background-position:100% 50%}
+.service-card,.trip-card,.hostel-listing{box-shadow:0 7px 25px rgba(16,35,66,.045)}
+.booking-hero{isolation:isolate}.booking-hero:before{content:"";position:absolute;width:310px;height:310px;border:1px solid #ffffff20;border-radius:50%;right:5%;top:-190px;box-shadow:0 0 0 35px #ffffff08,0 0 0 72px #ffffff05;animation:heroHalo 12s ease-in-out infinite alternate}.booking-hero-copy{animation:contentIn .75s var(--ease-out) both}
+.hostel-gallery-main{transition:background-image .25s,transform .7s var(--ease-out)}.hostel-gallery:hover .hostel-gallery-main{transform:scale(1.025)}
+.hostel-gallery-thumb{transition:transform .25s var(--ease-out),border-color .25s,opacity .25s}.hostel-gallery-thumb:hover{transform:translateX(4px)}
+.hostel-booking-card{transition:transform .3s var(--ease-out),box-shadow .3s}.hostel-booking-card:hover{transform:translateY(-3px);box-shadow:0 20px 48px #09182d26}
+.hostel-directory-card{transition:transform .3s var(--ease-out),box-shadow .3s,border-color .3s}.hostel-directory-card:hover{transform:translateY(-5px);box-shadow:0 18px 38px #10234212}
+.view.active{animation:pageReveal .45s var(--ease-out) both}
+.toast{backdrop-filter:blur(12px)}
+button:disabled{cursor:not-allowed;filter:saturate(.65)}
+/* Scroll reveals are enabled only after the motion observer is ready. */
+.motion-ready .motion-reveal{opacity:0;transform:translateY(18px);transition:opacity .65s var(--ease-out),transform .65s var(--ease-out)}
+.motion-ready .motion-reveal.is-visible{opacity:1;transform:translateY(0)}
+.motion-ready .motion-reveal[data-motion-delay="1"]{transition-delay:.08s}.motion-ready .motion-reveal[data-motion-delay="2"]{transition-delay:.16s}.motion-ready .motion-reveal[data-motion-delay="3"]{transition-delay:.24s}
+@keyframes mainIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes contentIn{from{opacity:0;transform:translateY(15px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pageReveal{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@keyframes brandShine{0%,72%,100%{left:-55%}85%{left:130%}}
+@keyframes heroHalo{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(-22px,16px,0) scale(1.08)}}
+@media(max-width:700px){.hero{border-radius:21px}.booking-hero{border-radius:21px}.topbar{gap:10px}.main{padding-top:15px}.stat:hover,.quick:hover,.service-card:hover,.trip-card:hover,.hostel-listing:hover{transform:translateY(-2px)}}
+@media(prefers-reduced-motion:reduce){.motion-ready .motion-reveal{opacity:1;transform:none}body:before{display:none}}
+
 </style>
 </head>
 <body>
@@ -520,5 +566,26 @@ document.getElementById("adminTicketVerifyForm").onsubmit=async e=>{e.preventDef
 async function loadAdminKeke(){const box=document.getElementById("adminKekeRides");try{const d=await api("/admin/keke/rides");box.innerHTML=d.rides.length?d.rides.map(r=>'<div class="feed-item"><div class="feed-icon">🛺</div><div><b>'+esc(r.pickup_label)+' → '+esc(r.destination_label)+'</b><p>'+esc(r.rider_name)+' · '+esc(r.provider_name||"No driver assigned")+'</p><small>'+esc(r.status)+' · '+new Date(r.created_at).toLocaleString()+'</small></div></div>').join(""):'<div class="empty-state">No Keke requests yet.</div>'}catch(e){box.textContent=e.message}}
 async function loadAdminPools(){const box=document.getElementById("adminRidePools");try{const d=await api("/admin/ride-pools");box.innerHTML=d.pools.length?d.pools.map(p=>'<div class="feed-item"><div class="feed-icon">🤝</div><div><b>'+esc(p.origin)+' → '+esc(p.destination)+'</b><p>'+esc(p.organiser)+' · '+new Date(p.departure_at).toLocaleString()+'</p><small>'+p.seats_available+'/'+p.seats_total+' seats available · '+esc(p.status)+'</small></div></div>').join(""):'<div class="empty-state">No ride pools have been created.</div>'}catch(e){box.textContent=e.message}}
 document.getElementById("refreshAdminKeke").onclick=loadAdminKeke;document.getElementById("refreshAdminPools").onclick=loadAdminPools;
+
+/* Subtle, accessible scroll choreography for dynamically rendered sections. */
+(function(){
+ const reduce=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+ if(reduce||!("IntersectionObserver" in window))return;
+ document.body.classList.add("motion-ready");
+ const revealTargets=".panel,.stat,.quick,.service-card,.trip-card,.hostel-listing,.hostel-directory-card,.reference-hostel-layout,.section-head,.feed-item,.opp";
+ const seen=new WeakSet();
+ const observer=new IntersectionObserver(entries=>entries.forEach(entry=>{
+  if(entry.isIntersecting){entry.target.classList.add("is-visible");observer.unobserve(entry.target)}
+ }),{threshold:.08,rootMargin:"0px 0px -35px 0px"});
+ function scan(root){
+  if(root.nodeType!==1&&root!==document)return;
+  if(root.matches&&root.matches(revealTargets)&&!seen.has(root)){seen.add(root);root.classList.add("motion-reveal");observer.observe(root)}
+  if(root.querySelectorAll)root.querySelectorAll(revealTargets).forEach(el=>{if(!seen.has(el)){seen.add(el);el.classList.add("motion-reveal");observer.observe(el)}});
+ }
+ scan(document);
+ const mutationObserver=new MutationObserver(records=>records.forEach(record=>record.addedNodes.forEach(scan)));
+ mutationObserver.observe(document.body,{childList:true,subtree:true});
+})();
+
 </script>
 </body></html>
