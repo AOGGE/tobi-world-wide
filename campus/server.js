@@ -134,15 +134,16 @@ app.post("/api/admin/password-reset/request",adminResetRequestLimiter,async(req,
   if(!process.env.SMTP_USER||!process.env.SMTP_APP_PASSWORD)return res.status(503).json({error:"Gmail delivery is not configured yet. The platform owner must add the Gmail SMTP credentials in the API service environment."});
   const user=found.rows[0],code=String(randomInt(0,1000000)).padStart(6,"0"),hash=createHash("sha256").update(code).digest("hex");
   const transporter=nodemailer.createTransport({service:"gmail",auth:{user:process.env.SMTP_USER,pass:process.env.SMTP_APP_PASSWORD}});
+  await pool.query("UPDATE admin_password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL",[user.id]);
+  await pool.query("INSERT INTO admin_password_resets(user_id,code_hash,expires_at) VALUES($1,$2,now()+interval '10 minutes')",[user.id,hash]);
   try{
    await transporter.verify();
    await transporter.sendMail({from:"Campus Support <"+process.env.SMTP_USER+">",to:user.email,subject:"Your UNILORIN STUDENT CONNECT admin password reset code",text:"Hello "+user.full_name+",\n\nYour administrator password reset code is: "+code+"\n\nIt expires in 10 minutes. If you did not request this, ignore this email. Never share this code.\n\nUNILORIN STUDENT CONNECT",html:"<p>Hello "+String(user.full_name).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+",</p><p>Your administrator password reset code is:</p><p style=\"font-size:28px;font-weight:bold;letter-spacing:6px\">"+code+"</p><p>This code expires in 10 minutes. If you did not request it, ignore this email. Never share this code.</p><p>UNILORIN STUDENT CONNECT</p>"});
   }catch(error){
+   await pool.query("UPDATE admin_password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL",[user.id]);
    console.error("Admin reset email delivery failed:",error?.code||"SMTP_ERROR");
    return res.status(502).json({error:"Gmail could not send the reset code. Check the Gmail SMTP settings and try again."});
   }
-  await pool.query("UPDATE admin_password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL",[user.id]);
-  await pool.query("INSERT INTO admin_password_resets(user_id,code_hash,expires_at) VALUES($1,$2,now()+interval '10 minutes')",[user.id,hash]);
   res.json(generic);
  }catch{res.status(500).json({error:"Unable to process the password-reset request right now."})}
 });
