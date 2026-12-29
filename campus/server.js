@@ -54,6 +54,19 @@ ALTER TABLE hostel_rooms ADD COLUMN IF NOT EXISTS accommodation_type TEXT NOT NU
 ALTER TABLE hostel_rooms ADD COLUMN IF NOT EXISTS gender TEXT NOT NULL DEFAULT 'not_stated';
 CREATE TABLE IF NOT EXISTS bookings(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),user_id UUID NOT NULL REFERENCES users(id),provider_id UUID NOT NULL REFERENCES providers(id),service_type TEXT NOT NULL CHECK(service_type IN ('transport','hostel')),trip_id UUID REFERENCES transport_trips(id),room_id UUID REFERENCES hostel_rooms(id),quantity INTEGER NOT NULL CHECK(quantity>0),amount_kobo INTEGER NOT NULL CHECK(amount_kobo>0),commission_bps INTEGER NOT NULL DEFAULT 500 CHECK(commission_bps BETWEEN 0 AND 3000),commission_kobo INTEGER NOT NULL CHECK(commission_kobo>=0),provider_due_kobo INTEGER NOT NULL CHECK(provider_due_kobo>=0),payment_status TEXT NOT NULL DEFAULT 'pending' CHECK(payment_status IN ('pending','paid','failed','refunded')),booking_status TEXT NOT NULL DEFAULT 'awaiting_payment' CHECK(booking_status IN ('awaiting_payment','confirmed','cancelled','completed')),payment_reference TEXT UNIQUE,expires_at TIMESTAMPTZ,created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS guest_hostel_bookings(
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(), access_token UUID NOT NULL UNIQUE,
+ room_id UUID NOT NULL REFERENCES hostel_rooms(id), provider_id UUID NOT NULL REFERENCES providers(id),
+ full_name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT NOT NULL,
+ check_in DATE NOT NULL, check_out DATE NOT NULL, quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 5),
+ amount_kobo INTEGER NOT NULL CHECK(amount_kobo>0), commission_kobo INTEGER NOT NULL CHECK(commission_kobo>=0),
+ provider_due_kobo INTEGER NOT NULL CHECK(provider_due_kobo>=0),
+ payment_status TEXT NOT NULL DEFAULT 'pending' CHECK(payment_status IN ('pending','paid','failed','refunded')),
+ booking_status TEXT NOT NULL DEFAULT 'awaiting_payment' CHECK(booking_status IN ('awaiting_payment','confirmed','cancelled','completed')),
+ payment_reference TEXT UNIQUE, expires_at TIMESTAMPTZ NOT NULL DEFAULT (now()+interval '15 minutes'),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS guest_hostel_bookings_created_idx ON guest_hostel_bookings(created_at DESC);
 CREATE INDEX IF NOT EXISTS trips_search_idx ON transport_trips(active,departure_at);
 CREATE INDEX IF NOT EXISTS rooms_search_idx ON hostel_rooms(active,created_at DESC);
 CREATE INDEX IF NOT EXISTS bookings_user_idx ON bookings(user_id,created_at DESC);
@@ -101,6 +114,8 @@ async function releaseExpiredHolds(){
    if(b.service_type==="hostel"&&b.room_id) await client.query("UPDATE hostel_rooms SET beds_available=beds_available+$1 WHERE id=$2",[b.quantity,b.room_id]);
    await client.query("UPDATE bookings SET booking_status='cancelled' WHERE id=$1 AND payment_status='pending'",[b.id]);
   }
+  const guestExpired=await client.query("SELECT id,room_id,quantity FROM guest_hostel_bookings WHERE booking_status='awaiting_payment' AND expires_at<=now() ORDER BY expires_at LIMIT 50 FOR UPDATE SKIP LOCKED");
+  for(const b of guestExpired.rows){await client.query("UPDATE hostel_rooms SET beds_available=beds_available+$1 WHERE id=$2",[b.quantity,b.room_id]);await client.query("UPDATE guest_hostel_bookings SET booking_status='cancelled' WHERE id=$1 AND payment_status='pending'",[b.id]);}
   await client.query("COMMIT");
  }catch(e){await client.query("ROLLBACK");throw e}finally{client.release()}
 }
