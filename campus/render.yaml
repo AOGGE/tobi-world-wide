@@ -9,6 +9,7 @@ databases:
 services:
   - type: web
     name: tww-campus-api
+    rootDir: campus
     runtime: node
     region: singapore
     plan: free
