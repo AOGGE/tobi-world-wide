@@ -48,7 +48,7 @@ label{display:block;font-size:12px;font-weight:600;color:var(--mute);margin:10px
 <script>
 (()=>{
 "use strict";
-const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;',"'":"&#39;"}[c]));
+const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const api=(p,o={})=>parent.api(p,o),N=n=>"₦"+Math.round(Number(n)||0).toLocaleString("en-NG"),when=t=>t?new Date(t).toLocaleString("en-NG",{dateStyle:"medium",timeStyle:"short"}):"Time not supplied";
 let V="home",A={},user=null,bookings=[],trips=[],pools=[],wallet=null,activePool=null,activeBookingChat=null,currentRide=null,driverStatus=null,driverRequests=[],chatTimer=null,rideTimer=null,driverTimer=null,map=null,pickupMarker=null,destinationMarker=null,routeLayer=null,pickup=null,destination=null,trackMap=null,driverMarker=null,lastRetryAt=0,transportType="bus";
 const toast=t=>{$("#toast").innerHTML='<div class="toast">'+esc(t)+'</div>';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$("#toast").innerHTML="",3000)};
