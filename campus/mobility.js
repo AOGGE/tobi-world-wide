@@ -121,7 +121,7 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
   app.post("/api/ride-pools",auth,async(req,res)=>{
     const origin=safe(req.body.origin,140),destination=safe(req.body.destination,140),departure=new Date(req.body.departureAt),seats=Math.floor(Number(req.body.seats)),note=safe(req.body.note,500);
     if(!origin||!destination||origin.toLowerCase()===destination.toLowerCase()||!Number.isFinite(departure.getTime())||departure<=new Date()||!Number.isInteger(seats)||seats<2||seats>8) return res.status(400).json({error:"Enter different pickup and destination points, a future departure, and 2–8 available seats."});
-    const r=await pool.query("INSERT INTO ride_pools(owner_id,origin,destination,departure_at,seats_total,seats_available,note) VALUES($1,$2,$3,$4,$5,$5,$6) RETURNING *",[req.user.id,origin,destination,departure,seats,note]);
+    const r=await pool.query("INSERT INTO ride_pools(owner_id,origin,destination,departure_at,seats_total,seats_available,note) VALUES($1,$2,$3,$4,$5,$5-1,$6) RETURNING *",[req.user.id,origin,destination,departure,seats,note]);
     await pool.query("INSERT INTO ride_pool_members(pool_id,user_id,seats) VALUES($1,$2,1)",[r.rows[0].id,req.user.id]);
     res.status(201).json({pool:r.rows[0],message:"Your ride pool has been published."});
   });
