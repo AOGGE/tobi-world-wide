@@ -208,6 +208,24 @@ app.post("/api/bookings",auth,async(req,res)=>{await releaseExpiredHolds();const
    }catch(e){await client.query("ROLLBACK");throw e}finally{client.release()}
   }catch(e){res.status(502).json({error:"Wallet verification is temporarily unavailable."})}
  });
+ app.post("/api/bookings/:id/pay-wallet",auth,async(req,res)=>{
+  const client=await pool.connect();
+  try{
+   await client.query("BEGIN");
+   const found=await client.query("SELECT id,user_id,amount_kobo,payment_status,booking_status FROM bookings WHERE id=$1 AND user_id=$2 FOR UPDATE",[req.params.id,req.user.id]);
+   if(!found.rowCount)throw Object.assign(new Error("Booking not found."),{status:404});
+   const b=found.rows[0];
+   if(b.payment_status==="paid"&&b.booking_status==="confirmed"){await client.query("COMMIT");return res.json({message:"This booking is already paid and confirmed."})}
+   if(b.payment_status!=="pending"||b.booking_status!=="awaiting_payment")throw Object.assign(new Error("This booking is no longer awaiting payment."),{status:409});
+   await client.query("INSERT INTO wallets(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING",[req.user.id]);
+   const w=await client.query("SELECT balance_kobo FROM wallets WHERE user_id=$1 FOR UPDATE",[req.user.id]);
+   if(Number(w.rows[0].balance_kobo)<Number(b.amount_kobo))throw Object.assign(new Error("Your wallet balance is too low. Fund your wallet or choose online payment."),{status:409});
+   await client.query("UPDATE wallets SET balance_kobo=balance_kobo-$1,updated_at=now() WHERE user_id=$2",[b.amount_kobo,req.user.id]);
+   await client.query("UPDATE bookings SET payment_status='paid',booking_status='confirmed',expires_at=NULL WHERE id=$1",[b.id]);
+   await client.query("INSERT INTO wallet_transactions(user_id,kind,status,amount_kobo,reference,description,booking_id,posted_at) VALUES($1,'debit','posted',$2,$3,'Booking payment',$4,now())",[req.user.id,b.amount_kobo,"BOOKING-"+b.id,b.id]);
+   await client.query("COMMIT");res.json({message:"Wallet payment successful. Booking confirmed."});
+  }catch(e){await client.query("ROLLBACK");res.status(e.status||500).json({error:e.status?e.message:"Wallet payment could not be completed."})}finally{client.release()}
+ });
  app.get("/api/chats",auth,async(req,res)=>{
   const r=await pool.query("SELECT b.id,b.service_type,b.booking_status,b.payment_status,b.created_at,u.full_name AS passenger_name,p.name AS provider_name,p.user_id AS driver_id FROM bookings b JOIN users u ON u.id=b.user_id JOIN providers p ON p.id=b.provider_id WHERE b.service_type='transport' AND (b.user_id=$1 OR p.user_id=$1) AND b.booking_status<>'cancelled' ORDER BY b.created_at DESC LIMIT 100",[req.user.id]);
   res.json({chats:r.rows});
