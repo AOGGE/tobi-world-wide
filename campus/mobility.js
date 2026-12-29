@@ -198,6 +198,7 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
     if(!r.rowCount)return res.status(403).json({error:"Your account is not linked to an approved Keke provider with an active Keke service. Ask the platform administrator to set it up."});
     res.json({driver:r.rows[0],message:online?"You are online and can receive nearby ride requests.":"You are offline."});
   });
+  app.get("/api/keke/driver/status",auth,async(req,res)=>{const r=await pool.query("SELECT is_online,last_seen FROM keke_driver_status WHERE user_id=$1",[req.user.id]);res.json({driver:r.rows[0]||null})});
   app.get("/api/keke/driver/requests",auth,async(req,res)=>{
     const r=await pool.query(`SELECT r.id,r.pickup_label,r.pickup_lat,r.pickup_lng,r.destination_label,r.destination_lat,r.destination_lng,r.status,r.created_at,u.full_name AS rider_name
       FROM keke_ride_requests r JOIN users u ON u.id=r.rider_id
