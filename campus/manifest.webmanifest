@@ -1,0 +1,11 @@
+{
+  "name": "TOBI WORLD WIDE CAMPUS",
+  "short_name": "TWW Campus",
+  "description": "Connect. Learn. Discover. Grow.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#0b1d3a",
+  "icons": []
+}
