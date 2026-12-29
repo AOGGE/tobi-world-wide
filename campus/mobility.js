@@ -283,7 +283,7 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
       LEFT JOIN keke_driver_status s ON s.provider_id=x.provider_id
       WHERE x.id=$1 AND x.rider_id=$2`,[req.params.id,req.user.id]);
     if(!r.rowCount)return res.status(404).json({error:"Ride request not found."});
-    const x=r.rows[0];res.json({ride:{id:x.id,pickup_label:x.pickup_label,destination_label:x.destination_label,status:x.status,driver_name:x.driver_name,driver_latitude:x.driver_latitude,driver_longitude:x.driver_longitude,driver_last_seen:x.driver_last_seen}});
+    const x=r.rows[0];res.json({ride:{id:x.id,pickup_label:x.pickup_label,destination_label:x.destination_label,status:x.status,created_at:x.created_at,updated_at:x.updated_at,driver_name:x.driver_name,driver_latitude:x.driver_latitude,driver_longitude:x.driver_longitude,driver_last_seen:x.driver_last_seen}});
   });
   app.post("/api/keke/rides/:id/retry",auth,async(req,res)=>{
     const client=await pool.connect();
