@@ -85,3 +85,15 @@ The tutor endpoint is implemented but remains inactive until the owner configure
 The opportunities directory is now connected to PostgreSQL. Public users can search and filter published listings. Administrators can publish a listing only when they provide both an HTTPS application link and an HTTPS source/verification link. The directory is a curated information service, not an application intermediary or a guarantee of selection.
 
 Next development areas remain: student marketplace, accommodation, transport, service booking, student collaboration, welfare and feedback workflows, and alumni mentorship. These will be built and tested in separate phases rather than represented as complete before they work.
+
+
+## Transport and hostel booking foundation
+
+- Public transport trip and hostel room listings require an approved provider and active listing.
+- Signed-in students can create reservation requests and view their booking history.
+- Booking records calculate an illustrative 5% platform commission and provider due amount.
+- Administrators can create provider records and publish transport trips or hostel room listings through protected API endpoints.
+- The current booking flow is **reservation-only**. No payment is collected, no booking is marked paid or confirmed, and no provider payout is initiated. The API response explicitly explains this.
+- Before accepting real bookings, add payment-gateway checkout and verified webhook handling, payment idempotency, expiry/release of unpaid inventory, cancellation/refund workflows, provider onboarding/KYC, payout reconciliation, and operational support.
+- The 5% commission is a development default only; confirm commercial terms with providers and gateway marketplace requirements before launch.
+- Seed listings with fictional test providers only. Public listings must not be represented as real or available until providers are vetted and approved.
