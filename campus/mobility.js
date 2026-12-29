@@ -153,6 +153,8 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
       const p=await client.query("SELECT * FROM ride_pools WHERE id=$1 FOR UPDATE",[req.params.id]);
       if(!p.rowCount||p.rows[0].status!=="open"||p.rows[0].departure_at<=new Date()) throw Object.assign(new Error("This ride pool is no longer open."),{status:409});
       if(p.rows[0].owner_id===req.user.id) throw Object.assign(new Error("You organised this pool and are already included."),{status:409});
+      const existing=await client.query("SELECT 1 FROM ride_pool_members WHERE pool_id=$1 AND user_id=$2",[req.params.id,req.user.id]);
+      if(existing.rowCount) throw Object.assign(new Error("You have already joined this pool."),{status:409});
       if(p.rows[0].seats_available<seats) throw Object.assign(new Error("Not enough seats remain in this pool."),{status:409});
       await client.query("INSERT INTO ride_pool_members(pool_id,user_id,seats) VALUES($1,$2,$3)",[req.params.id,req.user.id,seats]);
       const remaining=p.rows[0].seats_available-seats;
