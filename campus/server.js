@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import pg from "pg";
+import { initMobilitySchema, installMobilityRoutes } from "./mobility.js";
 import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 
 const app=express(),{Pool}=pg;
@@ -74,6 +75,7 @@ SELECT 'FSS-COURSE-OUTLINE','Faculty of Social Sciences official course outline'
 WHERE NOT EXISTS (SELECT 1 FROM resources WHERE course_code='FSS-COURSE-OUTLINE' AND title='Faculty of Social Sciences official course outline');`;
 await pool.query("CREATE EXTENSION IF NOT EXISTS pgcrypto");
 await pool.query(schema);
+await initMobilitySchema(pool);
 // Migration for databases created before user IDs had a database-side default.
 await pool.query("ALTER TABLE users ALTER COLUMN id SET DEFAULT gen_random_uuid()");
 const ADMIN_LOGIN_EMAIL=(process.env.ADMIN_LOGIN_EMAIL||"").trim().toLowerCase();
@@ -87,6 +89,7 @@ if(ADMIN_LOGIN_EMAIL&&ADMIN_LOGIN_PASSWORD){
 const cleanUser=u=>({id:u.id,email:u.email,fullName:u.full_name,faculty:u.faculty,department:u.department,level:u.level,role:u.role});
 function auth(req,res,next){try{const h=req.headers.authorization||"";const token=h.startsWith("Bearer ")?h.slice(7):"";req.user=jwt.verify(token,JWT_SECRET);next()}catch{return res.status(401).json({error:"Please sign in to continue."})}}
 function admin(req,res,next){if(req.user?.role!=="admin")return res.status(403).json({error:"Administrator access required."});next()}
+installMobilityRoutes(app,{pool,auth,admin,safe});
 
 async function releaseExpiredHolds(){
  const client=await pool.connect();
