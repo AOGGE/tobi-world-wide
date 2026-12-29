@@ -71,7 +71,7 @@ app.get("/api/opportunities",async(req,res)=>{
 app.post("/api/admin/opportunities",auth,admin,async(req,res)=>{
  const b=req.body,title=safe(b.title,180),category=safe(b.category,40),organisation=safe(b.organisation,180),summary=safe(b.summary,2000),eligibility=safe(b.eligibility,2000),url=safe(b.applicationUrl,1000),source=safe(b.sourceUrl,1000),deadline=safe(b.deadline,10);
  const allowed=['Scholarship','Internship','Fellowship','Volunteering','Competition','Graduate programme','Other'];
- if(!title||!allowed.includes(category)||!organisation||!summary||!/^https:\/\//i.test(url)||!/^https:\/\//i.test(source)|| (deadline&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(deadline))) return res.status(400).json({error:"Complete the required fields and provide secure HTTPS application and source links."});
+ if(!title||!allowed.includes(category)||!organisation||!summary||!/^https:\/\//i.test(url)||!/^https:\/\//i.test(source)|| (deadline&&!/^\d{4}-\d{2}-\d{2}$/.test(deadline))) return res.status(400).json({error:"Complete the required fields and provide secure HTTPS application and source links."});
  const r=await pool.query("INSERT INTO opportunities(title,category,organisation,summary,eligibility,deadline,application_url,source_url,source_label,published,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,true,$10) RETURNING id,title",[title,category,organisation,summary,eligibility,deadline||null,url,source,safe(b.sourceLabel,180),req.user.id]);
  res.status(201).json({opportunity:r.rows[0]});
 });
