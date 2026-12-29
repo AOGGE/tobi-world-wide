@@ -1,0 +1,28 @@
+databases:
+  - name: tww-campus-db
+    databaseName: tww_campus_db
+    user: tww_campus_db_user
+    plan: free
+    region: singapore
+    postgresMajorVersion: 18
+
+services:
+  - type: web
+    name: tww-campus-api
+    rootDir: campus
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tww-campus-db
+          property: connectionString
+      - key: CORS_ORIGIN
+        value: https://tobi-world-wide-campus.onrender.com
+      - key: NODE_ENV
+        value: production
