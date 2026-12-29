@@ -20,6 +20,8 @@ The platform is an independent student initiative and is not represented as an o
 - Role-protected administrator endpoints and one-time initial admin bootstrap.
 - Admin dashboard for publishing resource links and campus announcements.
 - Academic resource search and filtering.
+- Searchable opportunities directory for scholarships, internships, fellowships, volunteering, competitions and graduate programmes.
+- Administrator publishing workflow for opportunities, with eligibility, deadline, application link, source link and last-verified date.
 - AI tutor API integration endpoint using the OpenAI Responses API.
 - Health check, Helmet security headers, CORS allowlist, JSON size limit and API rate limiting.
 - Initial verified academic source: Faculty of Social Sciences official course outline.
@@ -76,3 +78,10 @@ The tutor endpoint is implemented but remains inactive until the owner configure
 - Add and verify course resources department by department before advertising a complete library.
 - Before public launch, complete user acceptance tests, privacy notice, terms, moderation policy, backups and incident-response procedures.
 - Do not collect matriculation numbers, results, payment details or other unnecessary sensitive data.
+
+
+## Current development phase
+
+The opportunities directory is now connected to PostgreSQL. Public users can search and filter published listings. Administrators can publish a listing only when they provide both an HTTPS application link and an HTTPS source/verification link. The directory is a curated information service, not an application intermediary or a guarantee of selection.
+
+Next development areas remain: student marketplace, accommodation, transport, service booking, student collaboration, welfare and feedback workflows, and alumni mentorship. These will be built and tested in separate phases rather than represented as complete before they work.
