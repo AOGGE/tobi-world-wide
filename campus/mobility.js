@@ -1,0 +1,240 @@
+import { randomBytes, createHash } from "node:crypto";
+
+export async function initMobilitySchema(pool) {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ride_tickets (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      booking_id UUID NOT NULL UNIQUE REFERENCES bookings(id) ON DELETE CASCADE,
+      token TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','used','revoked')),
+      issued_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      used_at TIMESTAMPTZ,
+      verified_by UUID REFERENCES users(id)
+    );
+    CREATE TABLE IF NOT EXISTS ride_pools (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      owner_id UUID NOT NULL REFERENCES users(id),
+      origin TEXT NOT NULL,
+      destination TEXT NOT NULL,
+      departure_at TIMESTAMPTZ NOT NULL,
+      seats_total INTEGER NOT NULL CHECK(seats_total BETWEEN 2 AND 8),
+      seats_available INTEGER NOT NULL CHECK(seats_available BETWEEN 0 AND 8),
+      note TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','full','closed','departed')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS ride_pool_members (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      pool_id UUID NOT NULL REFERENCES ride_pools(id) ON DELETE CASCADE,
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      seats INTEGER NOT NULL DEFAULT 1 CHECK(seats BETWEEN 1 AND 4),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE(pool_id,user_id)
+    );
+    CREATE INDEX IF NOT EXISTS ride_pools_search_idx ON ride_pools(status,departure_at);
+    CREATE TABLE IF NOT EXISTS keke_driver_status (
+      provider_id UUID PRIMARY KEY REFERENCES providers(id) ON DELETE CASCADE,
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      is_online BOOLEAN NOT NULL DEFAULT false,
+      latitude DOUBLE PRECISION,
+      longitude DOUBLE PRECISION,
+      last_seen TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS keke_ride_requests (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      rider_id UUID NOT NULL REFERENCES users(id),
+      provider_id UUID REFERENCES providers(id),
+      driver_id UUID REFERENCES users(id),
+      pickup_label TEXT NOT NULL,
+      pickup_lat DOUBLE PRECISION NOT NULL,
+      pickup_lng DOUBLE PRECISION NOT NULL,
+      destination_label TEXT NOT NULL,
+      destination_lat DOUBLE PRECISION NOT NULL,
+      destination_lng DOUBLE PRECISION NOT NULL,
+      fare_estimate_kobo INTEGER CHECK(fare_estimate_kobo IS NULL OR fare_estimate_kobo>=0),
+      status TEXT NOT NULL DEFAULT 'searching' CHECK(status IN ('searching','offered','accepted','arrived','in_progress','completed','cancelled','expired')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS keke_requests_rider_idx ON keke_ride_requests(rider_id,created_at DESC);
+    CREATE INDEX IF NOT EXISTS keke_requests_driver_idx ON keke_ride_requests(driver_id,status,created_at DESC);
+  `);
+}
+
+const hashToken = token => createHash("sha256").update(token).digest("hex");
+const validCoords = (lat,lng) => Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && Math.abs(Number(lat))<=90 && Math.abs(Number(lng))<=180;
+
+export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
+  // A ticket is issued only for a paid, confirmed transport booking.
+  app.get("/api/bookings/:id/ticket",auth,async(req,res)=>{
+    const client=await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const b=await client.query("SELECT id,service_type,payment_status,booking_status,quantity,amount_kobo,created_at FROM bookings WHERE id=$1 AND user_id=$2 FOR UPDATE",[req.params.id,req.user.id]);
+      if(!b.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({error:"Booking not found."}); }
+      const booking=b.rows[0];
+      if(booking.service_type!=="transport"||booking.payment_status!=="paid"||booking.booking_status!=="confirmed") { await client.query("ROLLBACK"); return res.status(409).json({error:"A ticket is available only after a transport booking is paid and confirmed."}); }
+      let t=await client.query("SELECT id,token,status,issued_at,used_at FROM ride_tickets WHERE booking_id=$1 FOR UPDATE",[booking.id]);
+      if(!t.rowCount) {
+        const token=randomBytes(32).toString("base64url");
+        t=await client.query("INSERT INTO ride_tickets(booking_id,token) VALUES($1,$2) RETURNING id,token,status,issued_at,used_at",[booking.id,token]);
+      }
+      await client.query("COMMIT");
+      res.json({ticket:{...t.rows[0],bookingId:booking.id,quantity:booking.quantity,amount_kobo:booking.amount_kobo},qrPayload:"USC-TICKET:"+t.rows[0].token});
+    } catch(e) { await client.query("ROLLBACK"); console.error("Ticket issue failed",e); res.status(500).json({error:"Unable to load this ticket."}); }
+    finally { client.release(); }
+  });
+
+  app.post("/api/admin/tickets/verify",auth,admin,async(req,res)=>{
+    const token=safe(req.body.token,200).replace(/^USC-TICKET:/,"");
+    if(!/^[A-Za-z0-9_-]{40,60}$/.test(token)) return res.status(400).json({error:"Scan or enter a valid UNILORIN Student Connect ticket."});
+    const client=await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const r=await client.query(`SELECT t.id,t.status,t.booking_id,b.quantity,b.amount_kobo,b.created_at,u.full_name,u.email,p.name AS provider_name
+        FROM ride_tickets t JOIN bookings b ON b.id=t.booking_id JOIN users u ON u.id=b.user_id
+        JOIN providers p ON p.id=b.provider_id WHERE t.token=$1 FOR UPDATE OF t`,[token]);
+      if(!r.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({valid:false,error:"Ticket not found. Do not allow boarding."}); }
+      const t=r.rows[0];
+      if(t.status!=="active") { await client.query("ROLLBACK"); return res.status(409).json({valid:false,status:t.status,error:t.status==="used"?"This ticket has already been used.":"This ticket is no longer valid."}); }
+      await client.query("UPDATE ride_tickets SET status='used',used_at=now(),verified_by=$1 WHERE id=$2",[req.user.id,t.id]);
+      await client.query("COMMIT");
+      res.json({valid:true,message:"Ticket verified. Boarding can proceed.",ticket:{bookingId:t.booking_id,passenger:t.full_name,email:t.email,provider:t.provider_name,passengers:t.quantity,amount_kobo:t.amount_kobo}});
+    } catch(e) { await client.query("ROLLBACK"); console.error("Ticket verification failed",e); res.status(500).json({error:"Ticket verification is temporarily unavailable."}); }
+    finally { client.release(); }
+  });
+
+  // Student ride-pooling board. Joining and capacity changes are serialized in PostgreSQL.
+  app.get("/api/ride-pools",auth,async(req,res)=>{
+    const q=safe(req.query.q,100);
+    const r=await pool.query(`SELECT p.id,p.origin,p.destination,p.departure_at,p.seats_total,p.seats_available,p.note,p.status,p.created_at,
+      u.full_name AS organiser,(p.owner_id=$2) AS is_owner,
+      COALESCE((SELECT sum(m.seats)::int FROM ride_pool_members m WHERE m.pool_id=p.id),0) AS seats_joined,
+      EXISTS(SELECT 1 FROM ride_pool_members m WHERE m.pool_id=p.id AND m.user_id=$2) AS joined
+      FROM ride_pools p JOIN users u ON u.id=p.owner_id
+      WHERE p.status IN ('open','full') AND p.departure_at>now()
+      AND ($1='' OR p.origin ILIKE '%'||$1||'%' OR p.destination ILIKE '%'||$1||'%')
+      ORDER BY p.departure_at LIMIT 100`,[q,req.user.id]);
+    res.json({pools:r.rows});
+  });
+  app.post("/api/ride-pools",auth,async(req,res)=>{
+    const origin=safe(req.body.origin,140),destination=safe(req.body.destination,140),departure=new Date(req.body.departureAt),seats=Math.floor(Number(req.body.seats)),note=safe(req.body.note,500);
+    if(!origin||!destination||origin.toLowerCase()===destination.toLowerCase()||!Number.isFinite(departure.getTime())||departure<=new Date()||!Number.isInteger(seats)||seats<2||seats>8) return res.status(400).json({error:"Enter different pickup and destination points, a future departure, and 2–8 available seats."});
+    const r=await pool.query("INSERT INTO ride_pools(owner_id,origin,destination,departure_at,seats_total,seats_available,note) VALUES($1,$2,$3,$4,$5,$5,$6) RETURNING *",[req.user.id,origin,destination,departure,seats,note]);
+    await pool.query("INSERT INTO ride_pool_members(pool_id,user_id,seats) VALUES($1,$2,1)",[r.rows[0].id,req.user.id]);
+    res.status(201).json({pool:r.rows[0],message:"Your ride pool has been published."});
+  });
+  app.post("/api/ride-pools/:id/join",auth,async(req,res)=>{
+    const seats=Math.floor(Number(req.body.seats)||1);
+    if(!Number.isInteger(seats)||seats<1||seats>4) return res.status(400).json({error:"Choose 1–4 seats."});
+    const client=await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const p=await client.query("SELECT * FROM ride_pools WHERE id=$1 FOR UPDATE",[req.params.id]);
+      if(!p.rowCount||p.rows[0].status!=="open"||p.rows[0].departure_at<=new Date()) throw Object.assign(new Error("This ride pool is no longer open."),{status:409});
+      if(p.rows[0].owner_id===req.user.id) throw Object.assign(new Error("You organised this pool and are already included."),{status:409});
+      if(p.rows[0].seats_available<seats) throw Object.assign(new Error("Not enough seats remain in this pool."),{status:409});
+      await client.query("INSERT INTO ride_pool_members(pool_id,user_id,seats) VALUES($1,$2,$3)",[req.params.id,req.user.id,seats]);
+      const remaining=p.rows[0].seats_available-seats;
+      const updated=await client.query("UPDATE ride_pools SET seats_available=$1,status=$2 WHERE id=$3 RETURNING *",[remaining,remaining===0?"full":"open",req.params.id]);
+      await client.query("COMMIT");
+      res.json({pool:updated.rows[0],message:"You joined the ride pool."});
+    } catch(e) { await client.query("ROLLBACK"); res.status(e.status||500).json({error:e.status?e.message:"Unable to join this ride pool. You may already be a member."}); }
+    finally { client.release(); }
+  });
+  app.delete("/api/ride-pools/:id/leave",auth,async(req,res)=>{
+    const client=await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const p=await client.query("SELECT * FROM ride_pools WHERE id=$1 FOR UPDATE",[req.params.id]);
+      if(!p.rowCount||p.rows[0].status==="closed"||p.rows[0].status==="departed") throw Object.assign(new Error("This pool can no longer be changed."),{status:409});
+      if(p.rows[0].owner_id===req.user.id) throw Object.assign(new Error("The organiser cannot leave their own pool. Close it instead."),{status:409});
+      const m=await client.query("DELETE FROM ride_pool_members WHERE pool_id=$1 AND user_id=$2 RETURNING seats",[req.params.id,req.user.id]);
+      if(!m.rowCount) throw Object.assign(new Error("You are not a member of this pool."),{status:404});
+      const remaining=Math.min(p.rows[0].seats_total,p.rows[0].seats_available+m.rows[0].seats);
+      const updated=await client.query("UPDATE ride_pools SET seats_available=$1,status='open' WHERE id=$2 RETURNING *",[remaining,req.params.id]);
+      await client.query("COMMIT"); res.json({pool:updated.rows[0],message:"You left the ride pool."});
+    } catch(e) { await client.query("ROLLBACK"); res.status(e.status||500).json({error:e.status?e.message:"Unable to leave this pool."}); }
+    finally { client.release(); }
+  });
+  app.patch("/api/ride-pools/:id/close",auth,async(req,res)=>{
+    const r=await pool.query("UPDATE ride_pools SET status='closed' WHERE id=$1 AND owner_id=$2 AND status IN ('open','full') RETURNING id,status",[req.params.id,req.user.id]);
+    if(!r.rowCount)return res.status(404).json({error:"Open pool not found or you are not its organiser."});
+    res.json({pool:r.rows[0],message:"Ride pool closed."});
+  });
+
+  // Keke dispatch. A driver must be an admin-linked provider account and send fresh GPS heartbeats.
+  app.post("/api/keke/driver/status",auth,async(req,res)=>{
+    const online=req.body.online===true,lat=req.body.latitude===undefined?null:Number(req.body.latitude),lng=req.body.longitude===undefined?null:Number(req.body.longitude);
+    if(online&&!validCoords(lat,lng))return res.status(400).json({error:"A valid GPS location is required to go online."});
+    const r=await pool.query(`INSERT INTO keke_driver_status(provider_id,user_id,is_online,latitude,longitude,last_seen,updated_at)
+      SELECT p.id,p.user_id,$2,$3,$4,now(),now() FROM providers p
+      WHERE p.user_id=$1 AND p.provider_type='transport' AND p.approved=true
+      AND EXISTS(SELECT 1 FROM transport_trips t WHERE t.provider_id=p.id AND t.transport_type='keke' AND t.active=true)
+      ON CONFLICT(provider_id) DO UPDATE SET user_id=EXCLUDED.user_id,is_online=EXCLUDED.is_online,latitude=EXCLUDED.latitude,longitude=EXCLUDED.longitude,last_seen=now(),updated_at=now()
+      RETURNING provider_id,is_online,latitude,longitude,last_seen`,[req.user.id,online,lat,lng]);
+    if(!r.rowCount)return res.status(403).json({error:"Your account is not linked to an approved Keke provider with an active Keke service. Ask the platform administrator to set it up."});
+    res.json({driver:r.rows[0],message:online?"You are online and can receive nearby ride requests.":"You are offline."});
+  });
+  app.get("/api/keke/driver/requests",auth,async(req,res)=>{
+    const r=await pool.query(`SELECT r.id,r.pickup_label,r.pickup_lat,r.pickup_lng,r.destination_label,r.destination_lat,r.destination_lng,r.status,r.created_at,u.full_name AS rider_name
+      FROM keke_ride_requests r JOIN users u ON u.id=r.rider_id
+      WHERE r.driver_id=$1 AND r.status IN ('offered','accepted','arrived','in_progress')
+      ORDER BY r.created_at DESC LIMIT 30`,[req.user.id]);
+    res.json({requests:r.rows});
+  });
+  app.post("/api/keke/driver/location",auth,async(req,res)=>{
+    if(!validCoords(req.body.latitude,req.body.longitude))return res.status(400).json({error:"Provide valid GPS coordinates."});
+    const r=await pool.query("UPDATE keke_driver_status SET latitude=$1,longitude=$2,last_seen=now(),updated_at=now() WHERE user_id=$3 AND is_online=true RETURNING provider_id,last_seen",[Number(req.body.latitude),Number(req.body.longitude),req.user.id]);
+    if(!r.rowCount)return res.status(403).json({error:"You are not an online registered Keke driver."});
+    res.json({driver:r.rows[0]});
+  });
+  app.patch("/api/keke/driver/rides/:id",auth,async(req,res)=>{
+    const next=safe(req.body.status,20);
+    if(!["accepted","arrived","in_progress","completed"].includes(next))return res.status(400).json({error:"Choose a valid ride status."});
+    const allowed={accepted:["offered"],arrived:["accepted"],in_progress:["arrived"],completed:["in_progress"]};
+    const r=await pool.query("UPDATE keke_ride_requests SET status=$1,updated_at=now() WHERE id=$2 AND driver_id=$3 AND status=ANY($4::text[]) RETURNING id,status",[next,req.params.id,req.user.id,allowed[next]]);
+    if(!r.rowCount)return res.status(409).json({error:"Ride not found or its status has changed."});
+    if(next==="completed")await pool.query("UPDATE keke_driver_status SET is_online=true WHERE user_id=$1",[req.user.id]);
+    res.json({ride:r.rows[0],message:"Ride status updated."});
+  });
+  app.post("/api/keke/rides",auth,async(req,res)=>{
+    const b=req.body,pickup=safe(b.pickupLabel,180),destination=safe(b.destinationLabel,180);
+    if(!pickup||!destination||!validCoords(b.pickupLat,b.pickupLng)||!validCoords(b.destinationLat,b.destinationLng))return res.status(400).json({error:"Set a pickup and destination with valid map coordinates."});
+    const client=await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const d=await client.query(`SELECT s.provider_id,s.user_id,s.latitude,s.longitude,
+        (6371*acos(LEAST(1,GREATEST(-1,cos(radians($1))*cos(radians(s.latitude))*cos(radians(s.longitude)-radians($2))+sin(radians($1))*sin(radians(s.latitude)))))) AS distance_km
+        FROM keke_driver_status s JOIN providers p ON p.id=s.provider_id
+        WHERE s.is_online=true AND s.last_seen>now()-interval '90 seconds' AND p.approved=true
+        AND NOT EXISTS(SELECT 1 FROM keke_ride_requests rr WHERE rr.driver_id=s.user_id AND rr.status IN ('offered','accepted','arrived','in_progress'))
+        ORDER BY distance_km LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,[Number(b.pickupLat),Number(b.pickupLng)]);
+      const ride=await client.query(`INSERT INTO keke_ride_requests(rider_id,provider_id,driver_id,pickup_label,pickup_lat,pickup_lng,destination_label,destination_lat,destination_lng,status)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[req.user.id,d.rows[0]?.provider_id||null,d.rows[0]?.user_id||null,pickup,Number(b.pickupLat),Number(b.pickupLng),destination,Number(b.destinationLat),Number(b.destinationLng),d.rowCount?"offered":"searching"]);
+      await client.query("COMMIT");
+      res.status(201).json({ride:ride.rows[0],message:d.rowCount?"A nearby registered driver has been notified. Waiting for acceptance.":"No verified Keke driver is online nearby yet. Your request is saved, but no driver has been assigned."});
+    } catch(e) { await client.query("ROLLBACK"); console.error("Keke dispatch failed",e); res.status(500).json({error:"Unable to send this ride request."}); }
+    finally { client.release(); }
+  });
+  app.get("/api/keke/rides/mine",auth,async(req,res)=>{
+    const r=await pool.query("SELECT id,pickup_label,destination_label,status,created_at,updated_at FROM keke_ride_requests WHERE rider_id=$1 ORDER BY created_at DESC LIMIT 30",[req.user.id]);
+    res.json({rides:r.rows});
+  });
+  app.post("/api/keke/rides/:id/cancel",auth,async(req,res)=>{
+    const r=await pool.query("UPDATE keke_ride_requests SET status='cancelled',updated_at=now() WHERE id=$1 AND rider_id=$2 AND status IN ('searching','offered','accepted') RETURNING id,status",[req.params.id,req.user.id]);
+    if(!r.rowCount)return res.status(409).json({error:"This ride can no longer be cancelled."});
+    res.json({ride:r.rows[0],message:"Ride request cancelled."});
+  });
+  app.get("/api/admin/keke/rides",auth,admin,async(_req,res)=>{
+    const r=await pool.query(`SELECT r.id,r.pickup_label,r.destination_label,r.status,r.created_at,u.full_name AS rider_name,d.full_name AS driver_name,p.name AS provider_name
+      FROM keke_ride_requests r JOIN users u ON u.id=r.rider_id LEFT JOIN users d ON d.id=r.driver_id LEFT JOIN providers p ON p.id=r.provider_id
+      ORDER BY r.created_at DESC LIMIT 200`);
+    res.json({rides:r.rows});
+  });
+  app.get("/api/admin/ride-pools",auth,admin,async(_req,res)=>{
+    const r=await pool.query("SELECT p.id,p.origin,p.destination,p.departure_at,p.seats_total,p.seats_available,p.status,u.full_name AS organiser FROM ride_pools p JOIN users u ON u.id=p.owner_id ORDER BY p.created_at DESC LIMIT 200");
+    res.json({pools:r.rows});
+  });
+}
