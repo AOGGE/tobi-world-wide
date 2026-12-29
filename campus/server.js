@@ -95,7 +95,7 @@ async function releaseExpiredHolds(){
  }catch(e){await client.query("ROLLBACK");throw e}finally{client.release()}
 }
 async function settleFlutterwaveReference(reference,transactionId){
- const secret=process.env.FLUTTERWAVE_SECRET_KEY;
+ const secret=process.env.Flutter_wave;
  if(!secret)throw new Error("Flutterwave is not configured.");
  const response=await fetch("https://api.flutterwave.com/v3/transactions/"+encodeURIComponent(transactionId)+"/verify",{headers:{Authorization:"Bearer "+secret}});
  const data=await response.json();
@@ -155,7 +155,7 @@ app.get("/api/hostels/rooms",async(req,res)=>{await releaseExpiredHolds();const 
 app.post("/api/bookings",auth,async(req,res)=>{await releaseExpiredHolds();const type=safe(req.body.serviceType,20),itemId=safe(req.body.itemId,50),qty=Math.max(1,Math.min(5,Number(req.body.quantity)||1));if(!['transport','hostel'].includes(type)||!itemId)return res.status(400).json({error:"Choose a valid listing."});const client=await pool.connect();try{await client.query("BEGIN");let item,providerId,amount;if(type==='transport'){const r=await client.query("SELECT id,provider_id,fare_kobo,seats_remaining FROM transport_trips WHERE id=$1 AND active=true FOR UPDATE",[itemId]);item=r.rows[0];if(!item||item.seats_remaining<qty)throw Object.assign(new Error("Not enough seats are available."),{status:409});await client.query("UPDATE transport_trips SET seats_remaining=seats_remaining-$1 WHERE id=$2",[qty,itemId]);providerId=item.provider_id;amount=item.fare_kobo*qty}else{const r=await client.query("SELECT id,provider_id,price_kobo,beds_available FROM hostel_rooms WHERE id=$1 AND active=true FOR UPDATE",[itemId]);item=r.rows[0];if(!item||item.beds_available<qty)throw Object.assign(new Error("Not enough beds are available."),{status:409});await client.query("UPDATE hostel_rooms SET beds_available=beds_available-$1 WHERE id=$2",[qty,itemId]);providerId=item.provider_id;amount=item.price_kobo*qty}const commission=Math.round(amount*0.05),due=amount-commission;const b=await client.query("INSERT INTO bookings(user_id,provider_id,service_type,trip_id,room_id,quantity,amount_kobo,commission_kobo,provider_due_kobo,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,now()+interval '15 minutes') RETURNING id,service_type,amount_kobo,commission_kobo,provider_due_kobo,payment_status,booking_status,expires_at,created_at",[req.user.id,providerId,type,type==='transport'?itemId:null,type==='hostel'?itemId:null,qty,amount,commission,due]);await client.query("COMMIT");res.status(201).json({booking:b.rows[0],message:"A 15-minute reservation hold has been created. Complete payment before it expires."})}catch(e){await client.query("ROLLBACK");res.status(e.status||500).json({error:e.status?e.message:"Unable to create reservation."})}finally{client.release()}});
 
 app.post("/api/payments/flutterwave/initialize",auth,async(req,res)=>{
- if(!process.env.FLUTTERWAVE_SECRET_KEY)return res.status(503).json({error:"Flutterwave is not configured yet. No payment has been taken."});
+ if(!process.env.Flutter_wave)return res.status(503).json({error:"Flutterwave is not configured yet. No payment has been taken."});
  const id=safe(req.body.bookingId,50);
  const r=await pool.query("SELECT b.id,b.amount_kobo,b.payment_status,b.booking_status,b.expires_at,u.email,u.full_name FROM bookings b JOIN users u ON u.id=b.user_id WHERE b.id=$1 AND b.user_id=$2",[id,req.user.id]);
  if(!r.rowCount)return res.status(404).json({error:"Booking not found."});
@@ -164,7 +164,7 @@ app.post("/api/payments/flutterwave/initialize",auth,async(req,res)=>{
  const reference=b.id+"-"+randomUUID();
  const callback=process.env.FLUTTERWAVE_CALLBACK_URL||"https://tobi-world-wide-campus.onrender.com/?payment=flutterwave";
  try{
-  const response=await fetch("https://api.flutterwave.com/v3/payments",{method:"POST",headers:{Authorization:"Bearer "+process.env.FLUTTERWAVE_SECRET_KEY,"Content-Type":"application/json"},body:JSON.stringify({tx_ref:reference,amount:Number(b.amount_kobo)/100,currency:"NGN",redirect_url:callback,customer:{email:b.email,name:b.full_name},customizations:{title:"UNILORIN STUDENT CONNECT",description:"Hostel and transport booking payment"},meta:{bookingId:b.id,service:"UNILORIN STUDENT CONNECT"}})});
+  const response=await fetch("https://api.flutterwave.com/v3/payments",{method:"POST",headers:{Authorization:"Bearer "+process.env.Flutter_wave,"Content-Type":"application/json"},body:JSON.stringify({tx_ref:reference,amount:Number(b.amount_kobo)/100,currency:"NGN",redirect_url:callback,customer:{email:b.email,name:b.full_name},customizations:{title:"UNILORIN STUDENT CONNECT",description:"Hostel and transport booking payment"},meta:{bookingId:b.id,service:"UNILORIN STUDENT CONNECT"}})});
   const data=await response.json();
   if(!response.ok||data.status!=="success"||!data.data?.link)return res.status(502).json({error:data.message||"Flutterwave could not initialise this payment."});
   await pool.query("UPDATE bookings SET payment_reference=$1 WHERE id=$2 AND payment_status='pending' AND booking_status='awaiting_payment'",[reference,b.id]);
@@ -172,7 +172,7 @@ app.post("/api/payments/flutterwave/initialize",auth,async(req,res)=>{
  }catch{return res.status(502).json({error:"Unable to connect to Flutterwave. Please try again."})}
 });
 app.post("/api/payments/flutterwave/verify",auth,async(req,res)=>{
- if(!process.env.FLUTTERWAVE_SECRET_KEY)return res.status(503).json({error:"Flutterwave is not configured yet."});
+ if(!process.env.Flutter_wave)return res.status(503).json({error:"Flutterwave is not configured yet."});
  const reference=safe(req.body.reference,180),transactionId=safe(req.body.transactionId,40);
  if(!reference||!transactionId)return res.status(400).json({error:"Missing Flutterwave transaction details."});
  const owner=await pool.query("SELECT id FROM bookings WHERE payment_reference=$1 AND user_id=$2",[reference,req.user.id]);
