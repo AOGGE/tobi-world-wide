@@ -241,7 +241,7 @@ app.post("/api/bookings",auth,async(req,res)=>{await releaseExpiredHolds();const
   const message=safe(req.body.message,2000);
   if(!message)return res.status(400).json({error:"Write a message first."});
   const b=await pool.query("SELECT b.id,b.user_id,p.user_id AS driver_id,b.service_type,b.booking_status FROM bookings b JOIN providers p ON p.id=b.provider_id WHERE b.id=$1",[req.params.id]);
-  if(!b.rowCount||b.rows[0].service_type!=="transport"||![b.rows[0].user_id,b.rows[0].driver_id].includes(req.user.id))return res.status(404).json({error:"This ride chat is not available to this account."});
+  if(!b.rowCount||b.rows[0].service_type!=="transport"||b.rows[0].payment_status!=="paid"||![b.rows[0].user_id,b.rows[0].driver_id].includes(req.user.id))return res.status(404).json({error:"This ride chat is not available to this account."});
   if(b.rows[0].booking_status==="cancelled")return res.status(409).json({error:"Chat is closed for cancelled rides."});
   const r=await pool.query("INSERT INTO booking_messages(booking_id,sender_id,message) VALUES($1,$2,$3) RETURNING id,sender_id,message,created_at",[req.params.id,req.user.id,message]);
   res.status(201).json({message:r.rows[0]});
