@@ -234,7 +234,7 @@ app.post("/api/bookings",auth,async(req,res)=>{await releaseExpiredHolds();const
  app.get("/api/bookings/:id/messages",auth,async(req,res)=>{
   const b=await pool.query("SELECT b.id,b.user_id,p.user_id AS driver_id,b.service_type,b.payment_status FROM bookings b JOIN providers p ON p.id=b.provider_id WHERE b.id=$1",[req.params.id]);
   if(!b.rowCount||b.rows[0].service_type!=="transport"||b.rows[0].payment_status!=="paid"||![b.rows[0].user_id,b.rows[0].driver_id].includes(req.user.id))return res.status(404).json({error:"This ride chat is not available to this account."});
-  const m=await pool.query("SELECT m.id,m.sender_id,m.message,m.created_at,u.full_name AS sender_name FROM booking_messages m JOIN users u ON u.id=m.sender_id WHERE m.booking_id=$1 ORDER BY m.created_at ASC LIMIT 200",[req.params.id]);
+  const m=await pool.query("SELECT m.id,m.sender_id,m.message,m.created_at,u.full_name AS sender_name,(m.sender_id=$2) AS is_mine FROM booking_messages m JOIN users u ON u.id=m.sender_id WHERE m.booking_id=$1 ORDER BY m.created_at ASC LIMIT 200",[req.params.id,req.user.id]);
   res.json({messages:m.rows,driverAssigned:Boolean(b.rows[0].driver_id)});
  });
  app.post("/api/bookings/:id/messages",auth,async(req,res)=>{
