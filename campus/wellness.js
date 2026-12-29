@@ -1,0 +1,27 @@
+(()=>{'use strict';
+const $=id=>document.getElementById(id);
+const K={m:'usc_wellness_mood_v1',t:'usc_wellness_tasks_v1',j:'usc_wellness_journal_v1'};
+const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+document.querySelectorAll('.mood').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.mood').forEach(x=>x.classList.toggle('active',x===b));put(K.m,{m:b.dataset.mood,at:Date.now()});$('moodStatus').textContent='Check-in saved on this device: '+b.dataset.mood+'. Thank you for checking in.'}));
+const old=get(K.m,null);if(old){const b=document.querySelector('[data-mood="'+old.m+'"]');if(b){b.classList.add('active');$('moodStatus').textContent='Your last check-in on this device: '+old.m+'. You can update it anytime.'}}
+$('needBtn').addEventListener('click',()=>{const map={'Rest and a quiet moment':'Try the breathing reset and give yourself permission to pause.','Help organising my workload':'Choose one small task and break it into a manageable step.','Someone to talk to':'Message someone you trust and say: “I could use someone to listen.”','Food, water or movement':'Drink water, eat something nourishing and stretch gently if you can.','Professional support':'Contact your university counselling or health service, a licensed counsellor or nearby hospital.'};$('needStatus').textContent=map[$('need').value]||'Choose an option above.'});
+let interval=null,left=60,phase='in',phaseLeft=0;
+function paint(){$('timer').textContent='0'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')}
+function changePhase(){const orb=$('orb');if(phase==='in'){$('breathLabel').innerHTML='Breathe<br>in';orb.className='orb in';phaseLeft=4;phase='out'}else{$('breathLabel').innerHTML='Breathe<br>out';orb.className='orb out';phaseLeft=6;phase='in'}}
+function stop(done){if(interval)clearInterval(interval);interval=null;$('start').disabled=false;$('stop').disabled=true;$('orb').className='orb';$('breathLabel').innerHTML=done?'Well done':'Ready<br>when you are';$('breathHint').textContent=done?'You completed a short pause. Notice how you feel.':'Start again whenever you are ready.'}
+$('start').addEventListener('click',()=>{if(interval)return;left=60;phase='in';phaseLeft=0;$('start').disabled=true;$('stop').disabled=false;changePhase();paint();interval=setInterval(()=>{left--;phaseLeft--;paint();if(phaseLeft<=0)changePhase();if(left<=0)stop(true)},1000)});
+$('stop').addEventListener('click',()=>stop(false));
+function renderTasks(){const a=get(K.t,[]);$('tasks').innerHTML=a.length?a.map((t,i)=>'<label class="item '+(t.done?'done':'')+'"><input type="checkbox" data-i="'+i+'" '+(t.done?'checked':'')+' style="width:auto"><span>'+esc(t.text)+'</span><button type="button" data-del="'+i+'">Delete</button></label>').join(''):'<p class="sub">No tasks yet. Add one small, achievable step.</p>'}
+$('taskForm').addEventListener('submit',e=>{e.preventDefault();const a=get(K.t,[]),text=$('taskInput').value.trim();if(!text)return;if(a.length>=5){alert('Keep your plan to five small tasks.');return}a.push({text,done:false});put(K.t,a);$('taskInput').value='';renderTasks()});
+$('tasks').addEventListener('change',e=>{if(e.target.dataset.i!==undefined){const a=get(K.t,[]);a[Number(e.target.dataset.i)].done=e.target.checked;put(K.t,a);renderTasks()}});
+$('tasks').addEventListener('click',e=>{if(e.target.dataset.del!==undefined){const a=get(K.t,[]);a.splice(Number(e.target.dataset.del),1);put(K.t,a);renderTasks()}});
+function renderEntries(){const a=get(K.j,[]);$('entries').innerHTML=a.length?a.slice().reverse().map((x,n)=>'<div class="entry"><small>'+new Date(x.at).toLocaleString()+'</small>'+esc(x.text)+'<button type="button" data-entry-del="'+(a.length-1-n)+'" style="float:right;border:0;background:none;color:#a35a50">Delete</button></div>').join(''):'<p class="sub">Your saved reflections will appear here.</p>'}
+$('journalForm').addEventListener('submit',e=>{e.preventDefault();const text=$('journalText').value.trim();if(!text)return;const a=get(K.j,[]);a.push({text,at:Date.now()});put(K.j,a.slice(-20));$('journalText').value='';renderEntries()});
+$('entries').addEventListener('click',e=>{if(e.target.dataset.entryDel!==undefined){const a=get(K.j,[]);a.splice(Number(e.target.dataset.entryDel),1);put(K.j,a);renderEntries()}});
+function budget(){const n=(Number($('income').value)||0)-(Number($('needs').value)||0);$('left').textContent='₦'+Math.round(n).toLocaleString('en-NG');$('budgetHint').textContent='This is a simple estimate. Your figures are not saved.'}
+$('income').addEventListener('input',budget);$('needs').addEventListener('input',budget);
+$('clear').addEventListener('click',()=>{if(!confirm('Clear your saved mood check-in, tasks and journal entries from this browser? This cannot be undone.'))return;Object.values(K).forEach(k=>localStorage.removeItem(k));document.querySelectorAll('.mood').forEach(b=>b.classList.remove('active'));$('moodStatus').textContent='Your local check-in data has been cleared.';renderTasks();renderEntries();$('clearStatus').textContent=' Local wellness data cleared.'});
+renderTasks();renderEntries();paint();
+})();
