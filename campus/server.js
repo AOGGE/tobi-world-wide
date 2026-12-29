@@ -176,7 +176,7 @@ app.post("/api/bookings",auth,async(req,res)=>{await releaseExpiredHolds();const
   const reference="WALLET-"+randomUUID();
   const u=await pool.query("SELECT email,full_name FROM users WHERE id=$1",[req.user.id]);
   try{
-   const response=await fetch("https://api.flutterwave.com/v3/payments",{method:"POST",headers:{Authorization:"Bearer "+process.env.Flutter_wave,"Content-Type":"application/json"},body:JSON.stringify({tx_ref:reference,amount:amount/100,currency:"NGN",redirect_url:process.env.FLUTTERWAVE_CALLBACK_URL||"https://tobi-world-wide-campus.onrender.com/?payment=flutterwave-wallet",customer:{email:u.rows[0].email,name:u.rows[0].full_name},customizations:{title:"UNILORIN STUDENT CONNECT WALLET",description:"Wallet top-up"}})});
+   const response=await fetch("https://api.flutterwave.com/v3/payments",{method:"POST",headers:{Authorization:"Bearer "+process.env.Flutter_wave,"Content-Type":"application/json"},body:JSON.stringify({tx_ref:reference,amount:amount/100,currency:"NGN",redirect_url:process.env.FLUTTERWAVE_WALLET_CALLBACK_URL||"https://tobi-world-wide-campus.onrender.com/?payment=flutterwave-wallet",customer:{email:u.rows[0].email,name:u.rows[0].full_name},customizations:{title:"UNILORIN STUDENT CONNECT WALLET",description:"Wallet top-up"}})});
    const data=await response.json();
    if(!response.ok||data.status!=="success"||!data.data?.link)return res.status(502).json({error:data.message||"Flutterwave could not initialise wallet funding."});
    await pool.query("INSERT INTO wallet_transactions(user_id,kind,status,amount_kobo,reference,description) VALUES($1,'credit','pending',$2,$3,'Wallet top-up')",[req.user.id,amount,reference]);
