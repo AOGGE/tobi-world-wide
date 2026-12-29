@@ -208,6 +208,10 @@ app.post("/api/bookings",auth,async(req,res)=>{await releaseExpiredHolds();const
    }catch(e){await client.query("ROLLBACK");throw e}finally{client.release()}
   }catch(e){res.status(502).json({error:"Wallet verification is temporarily unavailable."})}
  });
+ app.get("/api/chats",auth,async(req,res)=>{
+  const r=await pool.query("SELECT b.id,b.service_type,b.booking_status,b.payment_status,b.created_at,u.full_name AS passenger_name,p.name AS provider_name,p.user_id AS driver_id FROM bookings b JOIN users u ON u.id=b.user_id JOIN providers p ON p.id=b.provider_id WHERE b.service_type='transport' AND (b.user_id=$1 OR p.user_id=$1) AND b.booking_status<>'cancelled' ORDER BY b.created_at DESC LIMIT 100",[req.user.id]);
+  res.json({chats:r.rows});
+ });
  app.get("/api/bookings/:id/messages",auth,async(req,res)=>{
   const b=await pool.query("SELECT b.id,b.user_id,p.user_id AS driver_id,b.service_type FROM bookings b JOIN providers p ON p.id=b.provider_id WHERE b.id=$1",[req.params.id]);
   if(!b.rowCount||b.rows[0].service_type!=="transport"||![b.rows[0].user_id,b.rows[0].driver_id].includes(req.user.id))return res.status(404).json({error:"This ride chat is not available to this account."});
