@@ -5,8 +5,7 @@ import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import pg from "pg";
-import nodemailer from "nodemailer";
-import { randomUUID, createHmac, timingSafeEqual, createHash, randomInt } from "node:crypto";
+import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 
 const app=express(),{Pool}=pg;
 app.set("trust proxy",1);
@@ -68,8 +67,15 @@ await pool.query("CREATE EXTENSION IF NOT EXISTS pgcrypto");
 await pool.query(schema);
 // Migration for databases created before user IDs had a database-side default.
 await pool.query("ALTER TABLE users ALTER COLUMN id SET DEFAULT gen_random_uuid()");
+const ADMIN_LOGIN_EMAIL=(process.env.ADMIN_LOGIN_EMAIL||"").trim().toLowerCase();
+const ADMIN_LOGIN_PASSWORD=process.env.ADMIN_LOGIN_PASSWORD||"";
+if(ADMIN_LOGIN_EMAIL&&ADMIN_LOGIN_PASSWORD){
+ if(!ADMIN_LOGIN_EMAIL.includes("@")||ADMIN_LOGIN_PASSWORD.length<12) throw new Error("ADMIN_LOGIN_EMAIL must be valid and ADMIN_LOGIN_PASSWORD must be at least 12 characters");
+ const adminHash=await bcrypt.hash(ADMIN_LOGIN_PASSWORD,12);
+ await pool.query("INSERT INTO users(email,password_hash,full_name,faculty,department,level,role) VALUES($1,$2,$3,$4,$5,$6,'admin') ON CONFLICT(email) DO UPDATE SET password_hash=EXCLUDED.password_hash,role='admin'",[ADMIN_LOGIN_EMAIL,adminHash,"Platform Administrator","Platform Administration","Administration","Owner"]);
+ console.log("Configured administrator account from protected environment variables.");
+}
 const cleanUser=u=>({id:u.id,email:u.email,fullName:u.full_name,faculty:u.faculty,department:u.department,level:u.level,role:u.role});
-const ADMIN_PASSWORD_RESET_EMAIL="aransiolaoluwatobigideon@gmail.com";
 function auth(req,res,next){try{const h=req.headers.authorization||"";const token=h.startsWith("Bearer ")?h.slice(7):"";req.user=jwt.verify(token,JWT_SECRET);next()}catch{return res.status(401).json({error:"Please sign in to continue."})}}
 function admin(req,res,next){if(req.user?.role!=="admin")return res.status(403).json({error:"Administrator access required."});next()}
 
@@ -121,55 +127,6 @@ app.post("/api/auth/register",async(req,res)=>{try{const fullName=safe(req.body.
 app.post("/api/auth/login",async(req,res)=>{try{const email=safe(req.body.email,180).toLowerCase(),password=String(req.body.password||"");const q=await pool.query("SELECT * FROM users WHERE email=$1",[email]);if(!q.rowCount||!await bcrypt.compare(password,q.rows[0].password_hash))return res.status(401).json({error:"Email or password is incorrect."});const user=cleanUser(q.rows[0]),token=jwt.sign({id:user.id,email:user.email,role:user.role},JWT_SECRET,{expiresIn:"7d"});res.json({token,user})}catch{res.status(500).json({error:"Sign-in is temporarily unavailable."})}});
 app.get("/api/auth/me",auth,async(req,res)=>{const q=await pool.query("SELECT * FROM users WHERE id=$1",[req.user.id]);if(!q.rowCount)return res.status(401).json({error:"Account not found."});res.json({user:cleanUser(q.rows[0])})});
 
-const adminResetRequestLimiter=rateLimit({windowMs:15*60*1000,limit:3,standardHeaders:true,legacyHeaders:false});
-const adminResetConfirmLimiter=rateLimit({windowMs:15*60*1000,limit:5,standardHeaders:true,legacyHeaders:false});
-app.post("/api/admin/password-reset/request",adminResetRequestLimiter,async(req,res)=>{
- const email=safe(req.body.email,180).toLowerCase();
- if(!email.includes("@"))return res.status(400).json({error:"Enter your administrator Gmail address."});
- const generic={message:"If this email belongs to an administrator account, a reset code will be sent shortly."};
- if(email!==ADMIN_PASSWORD_RESET_EMAIL)return res.json(generic);
- try{
-  const found=await pool.query("SELECT id,email,full_name FROM users WHERE email=$1 AND role='admin'",[email]);
-  if(!found.rowCount)return res.json(generic);
-  if(!process.env.SMTP_USER||!process.env.SMTP_APP_PASSWORD)return res.status(503).json({error:"Gmail delivery is not configured yet. The platform owner must add the Gmail SMTP credentials in the API service environment."});
-  const user=found.rows[0],code=String(randomInt(0,1000000)).padStart(6,"0"),hash=createHash("sha256").update(code).digest("hex");
-  const transporter=nodemailer.createTransport({service:"gmail",auth:{user:process.env.SMTP_USER,pass:process.env.SMTP_APP_PASSWORD}});
-  await pool.query("UPDATE admin_password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL",[user.id]);
-  await pool.query("INSERT INTO admin_password_resets(user_id,code_hash,expires_at) VALUES($1,$2,now()+interval '10 minutes')",[user.id,hash]);
-  try{
-   await transporter.verify();
-   await transporter.sendMail({from:"Campus Support <"+process.env.SMTP_USER+">",to:user.email,subject:"Your UNILORIN STUDENT CONNECT admin password reset code",text:"Hello "+user.full_name+",\n\nYour administrator password reset code is: "+code+"\n\nIt expires in 10 minutes. If you did not request this, ignore this email. Never share this code.\n\nUNILORIN STUDENT CONNECT",html:"<p>Hello "+String(user.full_name).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+",</p><p>Your administrator password reset code is:</p><p style=\"font-size:28px;font-weight:bold;letter-spacing:6px\">"+code+"</p><p>This code expires in 10 minutes. If you did not request it, ignore this email. Never share this code.</p><p>UNILORIN STUDENT CONNECT</p>"});
-  }catch(error){
-   await pool.query("UPDATE admin_password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL",[user.id]);
-   console.error("Admin reset email delivery failed:",error?.code||"SMTP_ERROR");
-   return res.status(502).json({error:"Gmail could not send the reset code. Check the Gmail SMTP settings and try again."});
-  }
-  res.json(generic);
- }catch{res.status(500).json({error:"Unable to process the password-reset request right now."})}
-});
-app.post("/api/admin/password-reset/confirm",adminResetConfirmLimiter,async(req,res)=>{
- const email=safe(req.body.email,180).toLowerCase(),code=safe(req.body.code,6),password=String(req.body.newPassword||"");
- if(!email.includes("@")||!/^[0-9]{6}$/.test(code)||password.length<10)return res.status(400).json({error:"Enter your Gmail, the 6-digit code and a new password of at least 10 characters."});
- if(email!==ADMIN_PASSWORD_RESET_EMAIL)return res.status(400).json({error:"The code is invalid or expired. Request a new code."});
- try{
-  const user=await pool.query("SELECT id FROM users WHERE email=$1 AND role='admin'",[email]);
-  if(!user.rowCount)return res.status(400).json({error:"The code is invalid or expired. Request a new code."});
-  const hash=createHash("sha256").update(code).digest("hex");
-  const client=await pool.connect();
-  try{
-   await client.query("BEGIN");
-   const reset=await client.query("SELECT id FROM admin_password_resets WHERE user_id=$1 AND code_hash=$2 AND used_at IS NULL AND expires_at>now() ORDER BY created_at DESC LIMIT 1 FOR UPDATE",[user.rows[0].id,hash]);
-   if(!reset.rowCount){await client.query("ROLLBACK");return res.status(400).json({error:"The code is invalid or expired. Request a new code."})}
-   const passwordHash=await bcrypt.hash(password,12);
-   await client.query("UPDATE users SET password_hash=$1 WHERE id=$2",[passwordHash,user.rows[0].id]);
-   await client.query("UPDATE admin_password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL",[user.rows[0].id]);
-   await client.query("COMMIT");
-   res.json({message:"Administrator password updated. You can now sign in with your new password."});
-  }catch(e){await client.query("ROLLBACK");throw e}finally{client.release()}
- }catch{res.status(500).json({error:"Unable to reset the administrator password right now."})}
-});
-
-app.post("/api/admin/bootstrap",async(req,res)=>{const supplied=String(req.headers["x-admin-setup-token"]||"");if(!process.env.ADMIN_BOOTSTRAP_TOKEN||supplied!==process.env.ADMIN_BOOTSTRAP_TOKEN)return res.status(403).json({error:"Invalid administrator setup token."});const email=safe(req.body.email,180).toLowerCase();if(!email.includes("@"))return res.status(400).json({error:"Enter the email address of your registered account."});const client=await pool.connect();try{await client.query("BEGIN");const used=await client.query("UPDATE app_settings SET value='true' WHERE key='admin_bootstrap_used' AND value='false' RETURNING key");if(!used.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Administrator setup token has already been used."})}const q=await client.query("UPDATE users SET role='admin' WHERE email=$1 RETURNING id,email,full_name,faculty,department,level,role",[email]);if(!q.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Register an account with this email before administrator setup."})}await client.query("COMMIT");res.json({message:"Administrator role enabled. The setup token is now consumed.",user:cleanUser(q.rows[0])})}catch{await client.query("ROLLBACK");res.status(500).json({error:"Administrator setup failed. Please retry."})}finally{client.release()}});
 app.get("/api/resources",async(req,res)=>{const q=safe(req.query.q,100),level=safe(req.query.level,30),type=safe(req.query.type,50);const r=await pool.query("SELECT id,course_code,title,level,resource_type,description,file_url,source_label,created_at FROM resources WHERE approved=true AND ($1='' OR course_code ILIKE '%'||$1||'%' OR title ILIKE '%'||$1||'%') AND ($2='' OR level=$2) AND ($3='' OR resource_type=$3) ORDER BY created_at DESC LIMIT 100",[q,level,type]);res.json({resources:r.rows})});
 app.post("/api/admin/resources",auth,admin,async(req,res)=>{const b=req.body,code=safe(b.courseCode,30).toUpperCase(),title=safe(b.title,180),level=safe(b.level,30),type=safe(b.resourceType,50),url=safe(b.fileUrl,1000);if(!code||!title||!level||!type||!/^https:\/\//i.test(url))return res.status(400).json({error:"Provide course, title, level, type and a secure HTTPS resource URL."});const r=await pool.query("INSERT INTO resources(course_code,title,level,resource_type,description,file_url,source_label,approved,uploaded_by) VALUES($1,$2,$3,$4,$5,$6,$7,true,$8) RETURNING *",[code,title,level,type,safe(b.description,1000),url,safe(b.sourceLabel,180),req.user.id]);res.status(201).json({resource:r.rows[0]})});
 
