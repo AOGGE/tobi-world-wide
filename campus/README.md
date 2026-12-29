@@ -42,6 +42,8 @@ Required on the API service:
 - `ADMIN_BOOTSTRAP_TOKEN` — private, single-use first-admin setup token.
 - `CORS_ORIGIN` — allowed frontend origin.
 - `NODE_ENV=production`.
+- `PAYSTACK_SECRET_KEY` — private Paystack test secret key first; live key only after business verification and operational sign-off.
+- `PAYSTACK_CALLBACK_URL` — optional payment return URL; defaults to the deployed campus website callback.
 
 Optional for AI tutoring:
 - `OPENAI_API_KEY` — create and add privately in the Render service Environment settings.
@@ -90,10 +92,11 @@ Next development areas remain: student marketplace, accommodation, transport, se
 ## Transport and hostel booking foundation
 
 - Public transport trip and hostel room listings require an approved provider and active listing.
-- Signed-in students can create reservation requests and view their booking history.
+- Signed-in students can create reservation holds and view their booking history. Unpaid holds expire after 15 minutes and release their seats/beds.
 - Booking records calculate an illustrative 5% platform commission and provider due amount.
-- Administrators can create provider records and publish transport trips or hostel room listings through protected API endpoints.
-- The current booking flow is **reservation-only**. No payment is collected, no booking is marked paid or confirmed, and no provider payout is initiated. The API response explicitly explains this.
-- Before accepting real bookings, add payment-gateway checkout and verified webhook handling, payment idempotency, expiry/release of unpaid inventory, cancellation/refund workflows, provider onboarding/KYC, payout reconciliation, and operational support.
+- Administrators can add providers (pending by default), approve them after verification, publish trips and hostel rooms, and view booking/payment/commission summaries.
+- Paystack checkout initialisation, transaction verification and signed webhook validation are implemented. Checkout remains disabled until `PAYSTACK_SECRET_KEY` is configured privately on Render.
+- Late successful payments are not confirmed against expired inventory; the booking is marked cancelled and flagged as requiring a refund.
+- Provider payouts, automatic refunds, settlement reconciliation, provider bank verification, and full cancellation/support workflows are **not yet live**. Do not collect real payments until these controls and provider agreements are completed and tested.
 - The 5% commission is a development default only; confirm commercial terms with providers and gateway marketplace requirements before launch.
 - Seed listings with fictional test providers only. Public listings must not be represented as real or available until providers are vetted and approved.
