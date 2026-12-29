@@ -18,7 +18,7 @@ app.use(express.json({limit:"1mb",verify:(req,_res,buf)=>{req.rawBody=Buffer.fro
 app.use("/api",rateLimit({windowMs:15*60*1000,limit:180,standardHeaders:true,legacyHeaders:false}));
 app.use("/api/auth",rateLimit({windowMs:15*60*1000,limit:20,standardHeaders:true,legacyHeaders:false}));
 const schema=`
-CREATE TABLE IF NOT EXISTS users(id UUID PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,full_name TEXT NOT NULL,faculty TEXT NOT NULL,department TEXT NOT NULL,level TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'student' CHECK(role IN ('student','admin')),created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS users(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,full_name TEXT NOT NULL,faculty TEXT NOT NULL,department TEXT NOT NULL,level TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'student' CHECK(role IN ('student','admin')),created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS resources(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),course_code TEXT NOT NULL,title TEXT NOT NULL,level TEXT NOT NULL,resource_type TEXT NOT NULL,description TEXT DEFAULT '',file_url TEXT NOT NULL,source_label TEXT DEFAULT '',approved BOOLEAN NOT NULL DEFAULT false,uploaded_by UUID REFERENCES users(id),created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS announcements(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),title TEXT NOT NULL,body TEXT NOT NULL,source_url TEXT DEFAULT '',source_label TEXT DEFAULT '',published BOOLEAN NOT NULL DEFAULT false,created_by UUID REFERENCES users(id),created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS tutor_logs(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),user_id UUID REFERENCES users(id),question TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT now());
@@ -56,6 +56,8 @@ SELECT 'FSS-COURSE-OUTLINE','Faculty of Social Sciences official course outline'
 WHERE NOT EXISTS (SELECT 1 FROM resources WHERE course_code='FSS-COURSE-OUTLINE' AND title='Faculty of Social Sciences official course outline');`;
 await pool.query("CREATE EXTENSION IF NOT EXISTS pgcrypto");
 await pool.query(schema);
+// Migration for databases created before user IDs had a database-side default.
+await pool.query("ALTER TABLE users ALTER COLUMN id SET DEFAULT gen_random_uuid()");
 const cleanUser=u=>({id:u.id,email:u.email,fullName:u.full_name,faculty:u.faculty,department:u.department,level:u.level,role:u.role});
 function auth(req,res,next){try{const h=req.headers.authorization||"";const token=h.startsWith("Bearer ")?h.slice(7):"";req.user=jwt.verify(token,JWT_SECRET);next()}catch{return res.status(401).json({error:"Please sign in to continue."})}}
 function admin(req,res,next){if(req.user?.role!=="admin")return res.status(403).json({error:"Administrator access required."});next()}
