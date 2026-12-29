@@ -32,6 +32,14 @@ export async function initMobilitySchema(pool) {
       UNIQUE(pool_id,user_id)
     );
     CREATE INDEX IF NOT EXISTS ride_pools_search_idx ON ride_pools(status,departure_at);
+    CREATE TABLE IF NOT EXISTS ride_pool_messages (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      pool_id UUID NOT NULL REFERENCES ride_pools(id) ON DELETE CASCADE,
+      sender_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      message TEXT NOT NULL CHECK(length(message) BETWEEN 1 AND 2000),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS ride_pool_messages_history_idx ON ride_pool_messages(pool_id,created_at);
     CREATE TABLE IF NOT EXISTS keke_driver_status (
       provider_id UUID PRIMARY KEY REFERENCES providers(id) ON DELETE CASCADE,
       user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -189,6 +197,28 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
     const r=await pool.query("UPDATE ride_pools SET status='closed' WHERE id=$1 AND owner_id=$2 AND status IN ('open','full') RETURNING id,status",[req.params.id,req.user.id]);
     if(!r.rowCount)return res.status(404).json({error:"Open pool not found or you are not its organiser."});
     res.json({pool:r.rows[0],message:"Ride pool closed."});
+  });
+
+  // Real group chat for pool members. Only the organiser and joined students can read or post.
+  app.get("/api/ride-pools/:id/messages",auth,async(req,res)=>{
+    const member=await pool.query("SELECT 1 FROM ride_pools p JOIN ride_pool_members m ON m.pool_id=p.id WHERE p.id=$1 AND m.user_id=$2",[req.params.id,req.user.id]);
+    if(!member.rowCount)return res.status(403).json({error:"Join this ride pool before opening its group chat."});
+    const [poolInfo,messages]=await Promise.all([
+      pool.query("SELECT p.id,p.origin,p.destination,p.departure_at,p.status,p.seats_total,p.seats_available,u.full_name AS organiser FROM ride_pools p JOIN users u ON u.id=p.owner_id WHERE p.id=$1",[req.params.id]),
+      pool.query("SELECT m.id,m.sender_id,m.message,m.created_at,u.full_name AS sender_name,(m.sender_id=$2) AS is_mine FROM ride_pool_messages m JOIN users u ON u.id=m.sender_id WHERE m.pool_id=$1 ORDER BY m.created_at ASC LIMIT 300",[req.params.id,req.user.id])
+    ]);
+    if(!poolInfo.rowCount)return res.status(404).json({error:"Ride pool not found."});
+    res.json({pool:poolInfo.rows[0],messages:messages.rows});
+  });
+  app.post("/api/ride-pools/:id/messages",auth,async(req,res)=>{
+    const message=safe(req.body.message,2000);
+    if(!message)return res.status(400).json({error:"Write a message first."});
+    const p=await pool.query("SELECT p.status FROM ride_pools p JOIN ride_pool_members m ON m.pool_id=p.id WHERE p.id=$1 AND m.user_id=$2",[req.params.id,req.user.id]);
+    if(!p.rowCount)return res.status(403).json({error:"Only ride pool members can send messages."});
+    if(["closed","departed"].includes(p.rows[0].status))return res.status(409).json({error:"This ride pool is closed for new messages."});
+    const r=await pool.query("INSERT INTO ride_pool_messages(pool_id,sender_id,message) VALUES($1,$2,$3) RETURNING id,sender_id,message,created_at",[req.params.id,req.user.id,message]);
+    const user=await pool.query("SELECT full_name FROM users WHERE id=$1",[req.user.id]);
+    res.status(201).json({message:{...r.rows[0],sender_name:user.rows[0]?.full_name||"Student",is_mine:true}});
   });
 
   // Keke dispatch. A driver must be an admin-linked provider account and send fresh GPS heartbeats.
