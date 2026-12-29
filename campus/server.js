@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS providers(id UUID PRIMARY KEY DEFAULT gen_random_uuid
 CREATE TABLE IF NOT EXISTS transport_trips(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),provider_id UUID NOT NULL REFERENCES providers(id),origin TEXT NOT NULL,destination TEXT NOT NULL,departure_at TIMESTAMPTZ NOT NULL,fare_kobo INTEGER NOT NULL CHECK(fare_kobo>0),capacity INTEGER NOT NULL CHECK(capacity>0),seats_remaining INTEGER NOT NULL CHECK(seats_remaining>=0),description TEXT DEFAULT '',active BOOLEAN NOT NULL DEFAULT false,created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS hostel_rooms(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),provider_id UUID NOT NULL REFERENCES providers(id),hostel_name TEXT NOT NULL,address TEXT NOT NULL,room_type TEXT NOT NULL,price_kobo INTEGER NOT NULL CHECK(price_kobo>0),beds_available INTEGER NOT NULL CHECK(beds_available>=0),facilities TEXT DEFAULT '',description TEXT DEFAULT '',active BOOLEAN NOT NULL DEFAULT false,created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS transport_delay_reports(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),user_id UUID NOT NULL REFERENCES users(id),route TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS admin_feature_requests(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),requested_by UUID REFERENCES users(id),request_text TEXT NOT NULL,feature_title TEXT NOT NULL,implementation_plan TEXT NOT NULL,acceptance_criteria TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','approved','in_progress','completed','rejected')),created_at TIMESTAMPTZ NOT NULL DEFAULT now(),updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS admin_feature_requests_created_idx ON admin_feature_requests(created_at DESC);
 ALTER TABLE transport_trips ADD COLUMN IF NOT EXISTS transport_type TEXT NOT NULL DEFAULT 'bus';
 ALTER TABLE hostel_rooms ADD COLUMN IF NOT EXISTS accommodation_type TEXT NOT NULL DEFAULT 'private';
 ALTER TABLE hostel_rooms ADD COLUMN IF NOT EXISTS gender TEXT NOT NULL DEFAULT 'not_stated';
@@ -191,6 +193,41 @@ app.post("/api/admin/hostels/rooms",auth,admin,async(req,res)=>{const b=req.body
 app.get("/api/announcements",async(_req,res)=>{const r=await pool.query("SELECT id,title,body,source_url,source_label,created_at FROM announcements WHERE published=true ORDER BY created_at DESC LIMIT 50");res.json({announcements:r.rows})});
 app.post("/api/admin/announcements",auth,admin,async(req,res)=>{const title=safe(req.body.title,180),body=safe(req.body.body,4000),url=safe(req.body.sourceUrl,1000);if(!title||!body)return res.status(400).json({error:"Title and announcement text are required."});const r=await pool.query("INSERT INTO announcements(title,body,source_url,source_label,published,created_by) VALUES($1,$2,$3,$4,true,$5) RETURNING *",[title,body,url,safe(req.body.sourceLabel,180),req.user.id]);res.status(201).json({announcement:r.rows[0]})});
 app.get("/api/admin/overview",auth,admin,async(_req,res)=>{const [users,resources,news,opportunities]=await Promise.all([pool.query("SELECT count(*)::int AS count FROM users"),pool.query("SELECT count(*)::int AS count FROM resources"),pool.query("SELECT count(*)::int AS count FROM announcements"),pool.query("SELECT count(*)::int AS count FROM opportunities")]);res.json({users:users.rows[0].count,resources:resources.rows[0].count,announcements:news.rows[0].count,opportunities:opportunities.rows[0].count})});
+app.get("/api/admin/control-room",auth,admin,async(_req,res)=>{
+ const [users,resources,announcements,opportunities,providers,pendingProviders,trips,rooms,bookings,paidBookings,pendingPayments,delayReports,tutorQuestions,requests]=await Promise.all([
+  pool.query("SELECT count(*)::int AS n FROM users"),
+  pool.query("SELECT count(*)::int AS n FROM resources"),
+  pool.query("SELECT count(*)::int AS n FROM announcements"),
+  pool.query("SELECT count(*)::int AS n FROM opportunities"),
+  pool.query("SELECT count(*)::int AS n FROM providers"),
+  pool.query("SELECT count(*)::int AS n FROM providers WHERE approved=false"),
+  pool.query("SELECT count(*)::int AS n FROM transport_trips"),
+  pool.query("SELECT count(*)::int AS n FROM hostel_rooms"),
+  pool.query("SELECT count(*)::int AS n FROM bookings"),
+  pool.query("SELECT count(*)::int AS n FROM bookings WHERE payment_status='paid'"),
+  pool.query("SELECT count(*)::int AS n FROM bookings WHERE payment_status='pending'"),
+  pool.query("SELECT count(*)::int AS n FROM transport_delay_reports WHERE status='open'"),
+  pool.query("SELECT count(*)::int AS n FROM tutor_logs"),
+  pool.query("SELECT count(*)::int AS n FROM admin_feature_requests WHERE status IN ('draft','approved','in_progress')")
+ ]);
+ const n=q=>q.rows[0].n;
+ res.json({users:n(users),resources:n(resources),announcements:n(announcements),opportunities:n(opportunities),providers:n(providers),pendingProviders:n(pendingProviders),trips:n(trips),rooms:n(rooms),bookings:n(bookings),paidBookings:n(paidBookings),pendingPayments:n(pendingPayments),openDelayReports:n(delayReports),tutorQuestions:n(tutorQuestions),openFeatureRequests:n(requests)});
+});
+app.get("/api/admin/users",auth,admin,async(_req,res)=>{const r=await pool.query("SELECT id,full_name,email,faculty,department,level,role,created_at FROM users ORDER BY created_at DESC LIMIT 150");res.json({users:r.rows})});
+app.get("/api/admin/feature-requests",auth,admin,async(_req,res)=>{const r=await pool.query("SELECT id,request_text,feature_title,implementation_plan,acceptance_criteria,status,created_at,updated_at FROM admin_feature_requests ORDER BY created_at DESC LIMIT 100");res.json({requests:r.rows})});
+app.patch("/api/admin/feature-requests/:id/status",auth,admin,async(req,res)=>{const status=safe(req.body.status,20);if(!["approved","in_progress","completed","rejected"].includes(status))return res.status(400).json({error:"Choose a valid feature request status."});const r=await pool.query("UPDATE admin_feature_requests SET status=$1,updated_at=now() WHERE id=$2 RETURNING id,status",[status,req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Feature request not found."});res.json({request:r.rows[0]})});
+app.post("/api/admin/assistant",auth,admin,async(req,res)=>{
+ const request=safe(req.body.request,4000);if(request.length<12)return res.status(400).json({error:"Describe the feature or change in a little more detail."});
+ if(!process.env.OPENAI_API_KEY)return res.status(503).json({error:"Admin AI is not activated. Configure OPENAI_API_KEY on the campus API service."});
+ try{
+  const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",headers:{"Authorization":"Bearer "+process.env.OPENAI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:process.env.OPENAI_MODEL||"gpt-4.1-mini",instructions:"You are the implementation planning assistant for UNILORIN STUDENT CONNECT, an independent student platform. Convert the administrator's feature request into a safe, practical implementation brief. You cannot access or edit code, databases, GitHub, Render, payments, or user accounts. Never claim you implemented or deployed anything. Do not invent existing API endpoints or capabilities. Flag security, privacy, cost, moderation, university approval, and data-protection considerations. Respond in concise plain text with exactly these headings: FEATURE TITLE, WHAT IT SHOULD DO, IMPLEMENTATION STEPS, DATA AND SECURITY, ACCEPTANCE CHECKLIST, RISKS AND APPROVALS. Make clear which actions require the platform owner's approval. If request is vague, state assumptions and the most important clarification.",input:request,max_output_tokens:1100})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error?.message||"AI provider error");
+  const plan=data.output?.flatMap(x=>x.content||[]).filter(x=>x.type==="output_text").map(x=>x.text).join("\n")||"The assistant could not create a plan. Please refine the request.";
+  const title=(plan.match(/FEATURE TITLE\s*\n([^\n]+)/i)||[])[1]?.trim().slice(0,180)||request.slice(0,180);
+  const saved=await pool.query("INSERT INTO admin_feature_requests(requested_by,request_text,feature_title,implementation_plan,acceptance_criteria) VALUES($1,$2,$3,$4,$5) RETURNING id,status,created_at",[req.user.id,request,title,plan,plan.slice(0,3000)]);
+  res.json({plan,request:saved.rows[0]});
+ }catch(e){res.status(502).json({error:"Admin AI could not prepare a plan. Please try again later."})}
+});
 app.post("/api/tutor",auth,async(req,res)=>{const question=safe(req.body.question,5000);if(question.length<3)return res.status(400).json({error:"Enter a question for the tutor."});if(!process.env.OPENAI_API_KEY)return res.status(503).json({error:"AI tutor is not activated yet. The platform owner must configure an AI API key."});try{await pool.query("INSERT INTO tutor_logs(user_id,question) VALUES($1,$2)",[req.user.id,question]);const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",headers:{"Authorization":"Bearer "+process.env.OPENAI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:process.env.OPENAI_MODEL||"gpt-4.1-mini",instructions:"You are the TOBI WORLD WIDE CAMPUS academic tutor. Explain clearly, teach step by step, encourage academic integrity, and never invent university policies, references or results. If uncertain, say so.",input:question,max_output_tokens:900})});const data=await response.json();if(!response.ok)throw new Error(data.error?.message||"AI provider error");const answer=data.output?.flatMap(x=>x.content||[]).filter(x=>x.type==="output_text").map(x=>x.text).join("\n")||"I could not produce an answer. Please try again.";res.json({answer})}catch(e){res.status(502).json({error:"The AI tutor could not respond. Please try again later."})}});
 app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:"An unexpected server error occurred."})});
 app.listen(PORT,"0.0.0.0",()=>console.log("Campus API listening on "+PORT));
