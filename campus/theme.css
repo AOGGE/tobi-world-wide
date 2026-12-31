@@ -110,3 +110,77 @@ table{font-size:13px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .stat strong{display:block;font-size:24px;line-height:1.2}.stat small{display:block}
+
+
+/* Premium Student Connect visual refresh — layout and functionality remain unchanged */
+:root{
+  --ink:#14243b;--muted:#64748b;--line:#e4e9f1;--bg:#f4f7fb;--card:#fff;
+  --navy:#0b1d3a;--green:#0b1d3a;--green-d:#07152c;--gold:#c9a227;
+  --tint:#eef3fa;--shadow:0 14px 36px rgba(11,29,58,.08);
+}
+body{background:radial-gradient(ellipse at 80% 0%,#e8eef8 0,transparent 36%),var(--bg);color:var(--ink)}
+button,a,.panel,.service-card,.stat,.hostel-directory-card,.feature-list>div,.rows button,.rows a{transition:background-color .22s ease,border-color .22s ease,color .22s ease,box-shadow .22s ease,transform .22s ease}
+.sidebar{background:linear-gradient(180deg,#0b1d3a 0%,#10294c 100%);border-right:1px solid #20395a;box-shadow:8px 0 28px rgba(11,29,58,.08)}
+.brand{padding:5px 8px 24px}.brand strong{color:#fff;font-size:16px;letter-spacing:-.02em}.brand small{color:#b8c6d9}
+.brand-mark{width:40px;height:40px;border-radius:13px;background:linear-gradient(145deg,#e0bd52,#b68b19);color:#10213c;box-shadow:0 6px 18px #0003;font-size:19px}
+.nav-label{color:#93a6c1;text-transform:uppercase;letter-spacing:.12em;font-size:10px;font-weight:700}
+.nav button{color:#d3deed;border-radius:11px;padding:11px 12px;font-size:13px}
+.nav button:hover{background:#ffffff12;color:#fff;transform:translateX(2px)}
+.nav button.active{background:linear-gradient(90deg,#ffffff20,#ffffff0b);color:#f4d36b;box-shadow:inset 3px 0 #d4ae39;font-weight:700}
+.side-bottom{color:#9fb0c8;border-top:1px solid #ffffff1c;line-height:1.7}
+.main{padding-left:clamp(18px,3vw,42px);padding-right:clamp(18px,3vw,42px)}
+.topbar{height:72px;border-bottom:1px solid #e7ecf3;margin-bottom:18px}
+.crumb{font-size:14px;color:#344761}.avatar{border-color:#dce4ef;background:#fff;color:var(--navy);box-shadow:0 3px 12px #0b1d3a0a}
+.avatar.guest{background:var(--navy);border-color:var(--navy)}
+h1{font-size:clamp(27px,3vw,36px);letter-spacing:-.035em;color:var(--navy)}
+h2,h3{letter-spacing:-.025em;color:var(--navy)}
+.eyebrow,.booking-kicker,.hero-tag{display:inline-flex!important;align-items:center;gap:7px;color:#9a7612;font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;margin-bottom:8px}
+.btn-gold,.au-btn,a.btn-gold{background:linear-gradient(135deg,#d9b84d,#bd941e);color:#14243b;border:1px solid #c9a227;border-radius:11px;padding:11px 19px;font-weight:750;box-shadow:0 6px 16px #c9a22733}
+.btn-gold:hover,.au-btn:hover{background:linear-gradient(135deg,#e7c85d,#c9a227);box-shadow:0 9px 22px #c9a22744;transform:translateY(-1px)}
+.icon-btn,.au-back,.filter-pill,.resource-tab{border-color:#e0e7f0;border-radius:11px}
+.icon-btn:hover{border-color:#c9a227;color:#8a6810;box-shadow:0 5px 14px #0b1d3a0d}
+.panel,.service-card,.view-placeholder,.stat{border-color:#e5eaf2;border-radius:17px;box-shadow:0 5px 20px rgba(11,29,58,.035);padding:22px}
+.panel:hover,.service-card:hover,.stat:hover{box-shadow:var(--shadow)}
+.home-top{gap:18px;margin-top:12px}
+.home-go{position:relative;isolation:isolate;overflow:hidden;border:0;border-radius:22px;padding:clamp(24px,3vw,38px);background:linear-gradient(120deg,#0b1d3a 0%,#183d68 100%);box-shadow:0 18px 40px #0b1d3a20}
+.home-go:after{content:"";position:absolute;z-index:-1;width:270px;height:270px;border:1px solid #ffffff1c;border-radius:50%;right:-75px;top:-115px;box-shadow:0 0 0 28px #ffffff08,0 0 0 58px #ffffff06}
+.home-go h1{color:#fff;font-size:clamp(30px,3.5vw,42px)}.home-go>p{color:#d4dfef}
+.home-where input{border:1px solid #ffffff40!important;border-radius:11px!important;background:#ffffff!important}
+.home-photo{border-radius:22px;min-height:235px;box-shadow:0 18px 40px #0b1d3a18}
+.home-cols{gap:22px}.home-cols h2{font-size:19px;margin:0 0 12px}
+.rows{border-radius:16px;border-color:#e5eaf2;box-shadow:0 5px 20px #0b1d3a06}
+.rows button,.rows a{padding:16px 18px}.rows button:hover,.rows a:hover{background:#f4f7fc;padding-left:22px}
+.rows i{color:#b18a1d}
+.feature-list>div{border-radius:14px;border-color:#e5eaf2;box-shadow:0 4px 16px #0b1d3a05}
+.feature-list>div:hover{transform:translateY(-3px);box-shadow:var(--shadow);border-color:#d4b64c}
+.hostel-directory-grid{gap:18px}
+.hostel-directory-card{border-color:#e3e9f1;border-radius:16px;box-shadow:0 5px 18px #0b1d3a0a}
+.hostel-directory-card:hover{transform:translateY(-5px);box-shadow:0 16px 34px #0b1d3a18;border-color:#d5b84f}
+.hostel-directory-photo{height:190px}
+.hostel-directory-foot button{border-color:#c9a227;color:#8a6810;border-radius:10px}
+.hostel-directory-foot button:hover{background:#fff8df}
+.hostel-favourite{border-radius:10px;box-shadow:0 4px 14px #0002}
+.pill,.booking-state{border-radius:999px;background:#f8f1d9;color:#7e6010;padding:5px 11px}
+input,select,textarea{border-color:#dce4ee!important;border-radius:11px!important}
+input:focus,select:focus,textarea:focus{border-color:#c9a227!important;box-shadow:0 0 0 3px #c9a22720}
+.au{border-radius:20px;box-shadow:0 18px 48px #0b1d3a14;border-color:#e5eaf2}
+.au-side{filter:saturate(.85)}
+.wallet-balance{background:linear-gradient(135deg,#0b1d3a,#1a426d);border:1px solid #284d76;border-radius:18px;box-shadow:0 14px 32px #0b1d3a24}
+.wallet-balance .btn-gold{background:#e0bd52;color:#10213c;border-color:#e0bd52}
+.toast{border-radius:13px;box-shadow:0 12px 30px #0003}
+.view.active{animation:sc-view-in .32s ease both}
+@keyframes sc-view-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.panel,.feature-list>div,.hostel-directory-card,.rows{animation:sc-rise-in .45s ease both}
+@keyframes sc-rise-in{from{opacity:.7;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:860px){
+ .sidebar{box-shadow:12px 0 34px #07152c35}
+ .main{padding-left:15px;padding-right:15px}
+ .topbar{height:62px;margin-bottom:12px}
+ .home-go{border-radius:18px}.home-photo{border-radius:18px}
+ .home-cols{gap:18px}
+ .panel{padding:17px;border-radius:15px}
+}
+@media(prefers-reduced-motion:reduce){
+ .view.active,.panel,.feature-list>div,.hostel-directory-card,.rows{animation:none!important}
+ button,a,.panel,.service-card,.stat,.hostel-directory-card,.feature-list>div,.rows button,.rows a{transition:none!important}
+}
