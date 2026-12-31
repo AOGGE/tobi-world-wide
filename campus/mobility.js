@@ -74,6 +74,16 @@ export async function initMobilitySchema(pool) {
     ALTER TABLE keke_ride_requests ADD COLUMN IF NOT EXISTS rider_name TEXT;
     ALTER TABLE keke_ride_requests ADD COLUMN IF NOT EXISTS rider_phone TEXT;
     ALTER TABLE keke_ride_requests ADD COLUMN IF NOT EXISTS guest_access_hash TEXT;
+    ALTER TABLE keke_ride_requests ADD COLUMN IF NOT EXISTS counter_kobo INTEGER;
+    ALTER TABLE keke_ride_requests ADD COLUMN IF NOT EXISTS declined_by UUID;
+    CREATE TABLE IF NOT EXISTS keke_messages (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      ride_id UUID NOT NULL REFERENCES keke_ride_requests(id) ON DELETE CASCADE,
+      sender_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      message TEXT NOT NULL CHECK(length(message) BETWEEN 1 AND 2000),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS keke_messages_idx ON keke_messages(ride_id,created_at);
     CREATE INDEX IF NOT EXISTS keke_requests_rider_idx ON keke_ride_requests(rider_id,created_at DESC);
     CREATE INDEX IF NOT EXISTS keke_requests_driver_idx ON keke_ride_requests(driver_id,status,created_at DESC);
   `);
@@ -85,6 +95,8 @@ const matchesGuestToken = (token, storedHash) => {
   const a=Buffer.from(hashToken(token),"hex"), b=Buffer.from(storedHash,"hex");
   return a.length===b.length && timingSafeEqual(a,b);
 };
+const toFare = v => { const k=Math.round(Number(v)*100); return Number.isSafeInteger(k)&&k>=10000&&k<=5000000?k:null; };
+const isId = v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const validCoords = (lat,lng) => Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && Math.abs(Number(lat))<=90 && Math.abs(Number(lng))<=180;
 
 export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
@@ -249,9 +261,9 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
     if(!r.rowCount)return res.status(403).json({error:"Your account is not linked to an approved Keke provider with an active Keke service. Ask the platform administrator to set it up."});
     res.json({driver:r.rows[0],message:online?"You are online and can receive nearby ride requests.":"You are offline."});
   });
-  app.get("/api/keke/driver/status",auth,async(req,res)=>{const r=await pool.query("SELECT is_online,last_seen FROM keke_driver_status WHERE user_id=$1",[req.user.id]);res.json({driver:r.rows[0]||null})});
+  app.get("/api/keke/driver/status",auth,async(req,res)=>{const r=await pool.query("SELECT COALESCE(s.is_online,false) AS is_online,s.last_seen FROM providers p LEFT JOIN keke_driver_status s ON s.provider_id=p.id WHERE p.user_id=$1 AND p.provider_type='transport' AND p.approved=true LIMIT 1",[req.user.id]);res.json({driver:r.rows[0]||null})});
   app.get("/api/keke/driver/requests",auth,async(req,res)=>{
-    const r=await pool.query(`SELECT r.id,r.pickup_label,r.pickup_lat,r.pickup_lng,r.destination_label,r.destination_lat,r.destination_lng,r.status,r.created_at,COALESCE(r.rider_name,u.full_name,'Guest passenger') AS rider_name,r.rider_phone
+    const r=await pool.query(`SELECT r.id,r.pickup_label,r.pickup_lat,r.pickup_lng,r.destination_label,r.destination_lat,r.destination_lng,r.status,r.created_at,r.fare_estimate_kobo,r.counter_kobo,COALESCE(r.rider_name,u.full_name,'Guest passenger') AS rider_name,CASE WHEN r.status<>'offered' THEN COALESCE(NULLIF(r.rider_phone,''),u.phone) END AS rider_phone
       FROM keke_ride_requests r LEFT JOIN users u ON u.id=r.rider_id
       WHERE r.driver_id=$1 AND r.status IN ('offered','accepted','arrived','in_progress')
       ORDER BY r.created_at DESC LIMIT 30`,[req.user.id]);
@@ -329,6 +341,8 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
   app.post("/api/keke/rides",auth,async(req,res)=>{
     const b=req.body,pickup=safe(b.pickupLabel,180),destination=safe(b.destinationLabel,180);
     if(!pickup||!destination||!validCoords(b.pickupLat,b.pickupLng)||!validCoords(b.destinationLat,b.destinationLng))return res.status(400).json({error:"Set a pickup and destination with valid map coordinates."});
+    const fare=toFare(b.fareNaira);
+    if(!fare)return res.status(400).json({error:"Offer a fare between ₦100 and ₦50,000."});
     const client=await pool.connect();
     try {
       await client.query("BEGIN");
@@ -340,19 +354,31 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
         ORDER BY distance_km LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,[Number(b.pickupLat),Number(b.pickupLng)]);
       const ride=await client.query(`INSERT INTO keke_ride_requests(rider_id,provider_id,driver_id,pickup_label,pickup_lat,pickup_lng,destination_label,destination_lat,destination_lng,status)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[req.user.id,d.rows[0]?.provider_id||null,d.rows[0]?.user_id||null,pickup,Number(b.pickupLat),Number(b.pickupLng),destination,Number(b.destinationLat),Number(b.destinationLng),d.rowCount?"offered":"searching"]);
+      await client.query("UPDATE keke_ride_requests SET fare_estimate_kobo=$1 WHERE id=$2",[fare,ride.rows[0].id]);ride.rows[0].fare_estimate_kobo=fare;
       await client.query("COMMIT");
       res.status(201).json({ride:ride.rows[0],message:d.rowCount?"A nearby registered driver has been notified. Waiting for acceptance.":"No verified Keke driver is online nearby yet. Your request is saved, but no driver has been assigned."});
     } catch(e) { await client.query("ROLLBACK"); console.error("Keke dispatch failed",e); res.status(500).json({error:"Unable to send this ride request."}); }
     finally { client.release(); }
   });
+  // inDrive-style fare agreement, decline, and rider/driver messages.
+  app.get("/api/keke/active",auth,async(req,res)=>{const r=await pool.query("SELECT id,status,pickup_label,destination_label,fare_estimate_kobo,counter_kobo,created_at,updated_at FROM keke_ride_requests WHERE rider_id=$1 AND status IN ('searching','offered','accepted','arrived','in_progress') AND updated_at>now()-interval '6 hours' ORDER BY created_at DESC LIMIT 1",[req.user.id]);res.json({ride:r.rows[0]||null})});
+  app.post("/api/keke/rides/:id/fare",auth,async(req,res)=>{const fare=toFare(req.body.fareNaira);if(!fare||!isId(req.params.id))return res.status(400).json({error:"Offer a fare between ₦100 and ₦50,000."});const r=await pool.query("UPDATE keke_ride_requests SET fare_estimate_kobo=$1,counter_kobo=NULL WHERE id=$2 AND rider_id=$3 AND status IN ('searching','offered') RETURNING id",[fare,req.params.id,req.user.id]);if(!r.rowCount)return res.status(409).json({error:"The fare can no longer be changed."});res.json({ok:true})});
+  app.post("/api/keke/rides/:id/accept-fare",auth,async(req,res)=>{if(!isId(req.params.id))return res.status(404).json({error:"Ride not found."});const r=await pool.query("UPDATE keke_ride_requests SET fare_estimate_kobo=counter_kobo,counter_kobo=NULL,status='accepted',updated_at=now() WHERE id=$1 AND rider_id=$2 AND status='offered' AND counter_kobo IS NOT NULL RETURNING id,status",[req.params.id,req.user.id]);if(!r.rowCount)return res.status(409).json({error:"That price is no longer available."});res.json({ride:r.rows[0]})});
+  app.post("/api/keke/driver/rides/:id/counter",auth,async(req,res)=>{const fare=toFare(req.body.fareNaira);if(!fare||!isId(req.params.id))return res.status(400).json({error:"Enter a price between ₦100 and ₦50,000."});const r=await pool.query("UPDATE keke_ride_requests SET counter_kobo=$1,updated_at=now() WHERE id=$2 AND driver_id=$3 AND status='offered' RETURNING id",[fare,req.params.id,req.user.id]);if(!r.rowCount)return res.status(409).json({error:"This request is no longer waiting for you."});res.json({ok:true})});
+  app.post("/api/keke/driver/rides/:id/decline",auth,async(req,res)=>{if(!isId(req.params.id))return res.status(404).json({error:"Ride not found."});const r=await pool.query("UPDATE keke_ride_requests SET status='searching',declined_by=driver_id,driver_id=NULL,provider_id=NULL,counter_kobo=NULL,updated_at=now() WHERE id=$1 AND driver_id=$2 AND status='offered' RETURNING id",[req.params.id,req.user.id]);if(!r.rowCount)return res.status(409).json({error:"This request is no longer waiting for you."});res.json({ok:true})});
+  const rideFor=async(rideId,userId)=>isId(rideId)?(await pool.query("SELECT status FROM keke_ride_requests WHERE id=$1 AND (rider_id=$2 OR driver_id=$2)",[rideId,userId])).rows[0]:null;
+  app.get("/api/keke/rides/:id/messages",auth,async(req,res)=>{const ride=await rideFor(req.params.id,req.user.id);if(!ride||!["accepted","arrived","in_progress","completed"].includes(ride.status))return res.status(403).json({error:"Messages open after a driver accepts the ride."});const r=await pool.query("SELECT id,message,created_at,(sender_id=$2) AS is_mine FROM keke_messages WHERE ride_id=$1 ORDER BY created_at LIMIT 300",[req.params.id,req.user.id]);res.json({messages:r.rows})});
+  app.post("/api/keke/rides/:id/messages",auth,async(req,res)=>{const message=safe(req.body.message,2000),ride=await rideFor(req.params.id,req.user.id);if(!ride||!["accepted","arrived","in_progress"].includes(ride.status))return res.status(403).json({error:"You can only message during an active ride."});if(!message)return res.status(400).json({error:"Write a message first."});await pool.query("INSERT INTO keke_messages(ride_id,sender_id,message) VALUES($1,$2,$3)",[req.params.id,req.user.id,message]);res.status(201).json({ok:true})});
   app.get("/api/keke/rides/:id",auth,async(req,res)=>{
-    const r=await pool.query(`SELECT x.id,x.rider_id,x.pickup_label,x.destination_label,x.status,x.created_at,x.updated_at,
+    const r=await pool.query(`SELECT x.id,x.rider_id,x.pickup_label,x.destination_label,x.status,x.created_at,x.updated_at,x.fare_estimate_kobo,x.counter_kobo,
+      CASE WHEN x.status IN ('accepted','arrived','in_progress') THEN COALESCE(NULLIF(u.phone,''),p.phone) END AS driver_phone,
       u.full_name AS driver_name,s.latitude AS driver_latitude,s.longitude AS driver_longitude,s.last_seen AS driver_last_seen
       FROM keke_ride_requests x LEFT JOIN users u ON u.id=x.driver_id
       LEFT JOIN keke_driver_status s ON s.provider_id=x.provider_id
+      LEFT JOIN providers p ON p.id=x.provider_id
       WHERE x.id=$1 AND x.rider_id=$2`,[req.params.id,req.user.id]);
     if(!r.rowCount)return res.status(404).json({error:"Ride request not found."});
-    const x=r.rows[0];res.json({ride:{id:x.id,pickup_label:x.pickup_label,destination_label:x.destination_label,status:x.status,created_at:x.created_at,updated_at:x.updated_at,driver_name:x.driver_name,driver_latitude:x.driver_latitude,driver_longitude:x.driver_longitude,driver_last_seen:x.driver_last_seen}});
+    const x=r.rows[0];res.json({ride:{id:x.id,pickup_label:x.pickup_label,destination_label:x.destination_label,status:x.status,created_at:x.created_at,updated_at:x.updated_at,driver_name:x.driver_name,driver_latitude:x.driver_latitude,driver_longitude:x.driver_longitude,driver_last_seen:x.driver_last_seen,driver_phone:x.driver_phone,fare_estimate_kobo:x.fare_estimate_kobo,counter_kobo:x.counter_kobo}});
   });
   app.post("/api/keke/rides/:id/retry",auth,async(req,res)=>{
     const client=await pool.connect();
@@ -360,8 +386,8 @@ export function installMobilityRoutes(app,{pool,auth,admin,safe}) {
       await client.query("BEGIN");
       const ride=await client.query("SELECT * FROM keke_ride_requests WHERE id=$1 AND rider_id=$2 FOR UPDATE",[req.params.id,req.user.id]);
       if(!ride.rowCount||!(ride.rows[0].status==="searching"||(ride.rows[0].status==="offered"&&Date.now()-new Date(ride.rows[0].updated_at).getTime()>30000))){await client.query("ROLLBACK");return res.status(409).json({error:"This ride is not ready for another driver match."})}
-      const b=ride.rows[0],previousDriver=b.driver_id;
-      if(b.status==="offered")await client.query("UPDATE keke_ride_requests SET status='searching',provider_id=NULL,driver_id=NULL WHERE id=$1",[b.id]);
+      const b=ride.rows[0],previousDriver=b.driver_id||b.declined_by;
+      if(b.status==="offered")await client.query("UPDATE keke_ride_requests SET status='searching',provider_id=NULL,driver_id=NULL,counter_kobo=NULL WHERE id=$1",[b.id]);
       const d=await client.query(`SELECT s.provider_id,s.user_id,
         (6371*acos(LEAST(1,GREATEST(-1,cos(radians($1))*cos(radians(s.latitude))*cos(radians(s.longitude)-radians($2))+sin(radians($1))*sin(radians(s.latitude)))))) AS distance_km
         FROM keke_driver_status s JOIN providers p ON p.id=s.provider_id

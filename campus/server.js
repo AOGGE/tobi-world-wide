@@ -147,35 +147,36 @@ app.patch("/api/auth/me",auth,async(req,res)=>{const p=profileFields(req.body);i
 app.post("/api/auth/login",async(req,res)=>{try{const email=safe(req.body.email,180).toLowerCase(),password=String(req.body.password||"");const q=await pool.query("SELECT * FROM users WHERE email=$1",[email]);if(!q.rowCount||!await bcrypt.compare(password,q.rows[0].password_hash))return res.status(401).json({error:"Email or password is incorrect."});const user=cleanUser(q.rows[0]),token=jwt.sign({id:user.id,email:user.email,role:user.role},JWT_SECRET,{expiresIn:"7d"});res.json({token,user})}catch{res.status(500).json({error:"Sign-in is temporarily unavailable."})}});
 
 const adminResetLimiter=rateLimit({windowMs:15*60*1000,limit:5,standardHeaders:true,legacyHeaders:false});
-app.post("/api/admin/password/forgot",adminResetLimiter,async(req,res)=>{
+app.post(["/api/admin/password/forgot","/api/auth/password/forgot"],adminResetLimiter,async(req,res)=>{
  const email=safe(req.body.email,180).toLowerCase();
- if(!email||!email.includes("@"))return res.status(400).json({error:"Enter the administrator email address."});
- if(!process.env.SMTP_USER||!process.env.SMTP_APP_PASSWORD)return res.status(503).json({error:"Administrator email delivery is not configured. Contact the platform owner."});
- const user=await pool.query("SELECT id,email FROM users WHERE email=$1 AND role='admin'",[email]);
- if(!user.rowCount)return res.json({message:"If this is the administrator email, a reset code has been sent."});
+ if(!email||!email.includes("@"))return res.status(400).json({error:"Enter your email address."});
+ if(!process.env.SMTP_USER||!process.env.SMTP_APP_PASSWORD)return res.status(503).json({error:"Password reset by email is not set up yet. Contact the platform administrator."});
+ const user=await pool.query("SELECT id,email FROM users WHERE email=$1",[email]);
+ if(!user.rowCount)return res.json({message:"If that email has an account, a reset code has been sent."});
  const code=randomBytes(4).toString("hex").toUpperCase(),codeHash=createHmac("sha256",JWT_SECRET).update(code).digest("hex");
  await pool.query("UPDATE admin_password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL",[user.rows[0].id]);
  await pool.query("INSERT INTO admin_password_resets(user_id,code_hash,expires_at) VALUES($1,$2,now()+interval '15 minutes')",[user.rows[0].id,codeHash]);
  try{
   const transporter=nodemailer.createTransport({host:"smtp.gmail.com",port:465,secure:true,auth:{user:process.env.SMTP_USER,pass:process.env.SMTP_APP_PASSWORD}});
-  await transporter.sendMail({from:process.env.SMTP_USER,to:user.rows[0].email,subject:"UNILORIN STUDENT CONNECT · Administrator password reset",text:"Your administrator password reset code is "+code+". It expires in 15 minutes. If you did not request this, ignore this email.",html:"<p>A password reset was requested for your UNILORIN STUDENT CONNECT administrator account.</p><p>Your one-time reset code is:</p><p style='font-size:24px;font-weight:700;letter-spacing:4px'>"+code+"</p><p>This code expires in 15 minutes. If you did not request this, ignore this email.</p>"});
-  res.json({message:"A one-time reset code has been sent to the administrator email. Check your inbox and spam folder."});
+  await transporter.sendMail({from:process.env.SMTP_USER,to:user.rows[0].email,subject:"Student Connect password reset",text:"Your password reset code is "+code+". It expires in 15 minutes. If you did not request this, ignore this email.",html:"<p>A password reset was requested for your Student Connect account.</p><p>Your one-time reset code is:</p><p style='font-size:24px;font-weight:700;letter-spacing:4px'>"+code+"</p><p>This code expires in 15 minutes. If you did not request this, ignore this email.</p>"});
+  res.json({message:"If that email has an account, a reset code has been sent."});
  }catch(e){await pool.query("UPDATE admin_password_resets SET used_at=now() WHERE user_id=$1 AND code_hash=$2",[user.rows[0].id,codeHash]);console.error("Admin password reset email failed",e);res.status(503).json({error:"The reset email could not be sent. Check the SMTP settings and try again."})}
 });
-app.post("/api/admin/password/reset",adminResetLimiter,async(req,res)=>{
+app.post(["/api/admin/password/reset","/api/auth/password/reset"],adminResetLimiter,async(req,res)=>{
  const email=safe(req.body.email,180).toLowerCase(),code=safe(req.body.code,20).toUpperCase(),newPassword=String(req.body.newPassword||"");
- if(!email||!code||newPassword.length<12)return res.status(400).json({error:"Enter your email, reset code and a new password of at least 12 characters."});
+ if(!email||!code||newPassword.length<10||newPassword.length>200)return res.status(400).json({error:"Enter your email, the code and a new password of at least 10 characters."});
  const client=await pool.connect();
  try{
   await client.query("BEGIN");
-  const found=await client.query("SELECT r.id,r.user_id,r.code_hash,u.email FROM admin_password_resets r JOIN users u ON u.id=r.user_id WHERE u.email=$1 AND u.role='admin' AND r.used_at IS NULL AND r.expires_at>now() ORDER BY r.created_at DESC LIMIT 1 FOR UPDATE OF r",[email]);
+  const found=await client.query("SELECT r.id,r.user_id,r.code_hash,u.email,u.role FROM admin_password_resets r JOIN users u ON u.id=r.user_id WHERE u.email=$1 AND r.used_at IS NULL AND r.expires_at>now() ORDER BY r.created_at DESC LIMIT 1 FOR UPDATE OF r",[email]);
   const expected=found.rowCount?Buffer.from(found.rows[0].code_hash,"hex"):Buffer.alloc(0),actual=Buffer.from(createHmac("sha256",JWT_SECRET).update(code).digest("hex"),"hex");
   if(!found.rowCount||expected.length!==actual.length||!timingSafeEqual(expected,actual)){await client.query("ROLLBACK");return res.status(400).json({error:"The reset code is invalid or has expired. Request a new code."})}
+  if(found.rows[0].role==="admin"&&newPassword.length<12){await client.query("ROLLBACK");return res.status(400).json({error:"Administrator passwords need at least 12 characters."})}
   const passwordHash=await bcrypt.hash(newPassword,12);
-  await client.query("UPDATE users SET password_hash=$1 WHERE id=$2 AND role='admin'",[passwordHash,found.rows[0].user_id]);
+  await client.query("UPDATE users SET password_hash=$1 WHERE id=$2",[passwordHash,found.rows[0].user_id]);
   await client.query("UPDATE admin_password_resets SET used_at=now() WHERE id=$1",[found.rows[0].id]);
   await client.query("UPDATE admin_password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL",[found.rows[0].user_id]);
-  await client.query("COMMIT");res.json({message:"Administrator password updated successfully. You can now sign in with your new password."});
+  await client.query("COMMIT");res.json({message:"Password updated. You can now sign in."});
  }catch(e){await client.query("ROLLBACK");console.error("Admin password reset failed",e);res.status(500).json({error:"Unable to update the administrator password."})}
  finally{client.release()}
 });
@@ -295,7 +296,7 @@ app.post("/api/bookings",auth,async(req,res)=>{await releaseExpiredHolds();const
   if(!/^[0-9a-f-]{36}$/i.test(userId))return res.status(400).json({error:"Enter a valid driver account ID."});
   const r=await pool.query("UPDATE providers SET user_id=$1 WHERE id=$2 AND provider_type='transport' RETURNING id,name,user_id",[userId,req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:"Transport provider not found."});
-  res.json({provider:r.rows[0],message:"Driver account linked. Ride chat is now available for this provider's bookings."});
+  res.json({provider:r.rows[0],message:"Driver account linked. They can now open the driver console under Transport."});
  });
 
 app.post("/api/payments/flutterwave/initialize",auth,async(req,res)=>{
