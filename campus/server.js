@@ -19,7 +19,7 @@ app.use(helmet({crossOriginResourcePolicy:{policy:"cross-origin"}}));
 app.use(cors({origin:process.env.CORS_ORIGIN?.split(",")||true}));
 app.use(express.json({limit:"1mb",verify:(req,_res,buf)=>{req.rawBody=Buffer.from(buf)}}));
 app.use("/api",rateLimit({windowMs:15*60*1000,limit:180,standardHeaders:true,legacyHeaders:false}));
-app.use("/api/auth",rateLimit({windowMs:15*60*1000,limit:20,standardHeaders:true,legacyHeaders:false}));
+app.use(["/api/auth/login","/api/auth/register"],rateLimit({windowMs:15*60*1000,limit:30,skipSuccessfulRequests:true,standardHeaders:true,legacyHeaders:false}));
 const schema=`
 CREATE TABLE IF NOT EXISTS users(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,full_name TEXT NOT NULL,faculty TEXT NOT NULL,department TEXT NOT NULL,level TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'student' CHECK(role IN ('student','admin')),created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS resources(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),course_code TEXT NOT NULL,title TEXT NOT NULL,level TEXT NOT NULL,resource_type TEXT NOT NULL,description TEXT DEFAULT '',file_url TEXT NOT NULL,source_label TEXT DEFAULT '',approved BOOLEAN NOT NULL DEFAULT false,uploaded_by UUID REFERENCES users(id),created_at TIMESTAMPTZ NOT NULL DEFAULT now());
@@ -77,6 +77,7 @@ SELECT 'FSS-COURSE-OUTLINE','Faculty of Social Sciences official course outline'
 WHERE NOT EXISTS (SELECT 1 FROM resources WHERE course_code='FSS-COURSE-OUTLINE' AND title='Faculty of Social Sciences official course outline');`;
 await pool.query("CREATE EXTENSION IF NOT EXISTS pgcrypto");
 await pool.query(schema);
+await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS matric_no TEXT NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS gender TEXT NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS residence TEXT NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS destination TEXT NOT NULL DEFAULT ''");
 await initMobilitySchema(pool);
 // Migration for databases created before user IDs had a database-side default.
 await pool.query("ALTER TABLE users ALTER COLUMN id SET DEFAULT gen_random_uuid()");
@@ -88,7 +89,8 @@ if(ADMIN_LOGIN_EMAIL&&ADMIN_LOGIN_PASSWORD){
  await pool.query("INSERT INTO users(email,password_hash,full_name,faculty,department,level,role) VALUES($1,$2,$3,$4,$5,$6,'admin') ON CONFLICT(email) DO UPDATE SET password_hash=EXCLUDED.password_hash,role='admin'",[ADMIN_LOGIN_EMAIL,adminHash,"Platform Administrator","Platform Administration","Administration","Owner"]);
  console.log("Configured administrator account from protected environment variables.");
 }
-const cleanUser=u=>({id:u.id,email:u.email,fullName:u.full_name,faculty:u.faculty,department:u.department,level:u.level,role:u.role});
+const cleanUser=u=>({id:u.id,email:u.email,fullName:u.full_name,faculty:u.faculty,department:u.department,level:u.level,role:u.role,phone:u.phone,matricNo:u.matric_no,gender:u.gender,residence:u.residence,destination:u.destination});
+function profileFields(body){const p={fullName:safe(body.fullName,120),phone:safe(body.phone,20),faculty:safe(body.faculty,120),department:safe(body.department,120),level:safe(body.level,30),matricNo:safe(body.matricNo,40),gender:["male","female"].includes(body.gender)?body.gender:"",residence:safe(body.residence,140),destination:safe(body.destination,140)};if(p.fullName.length<2||!p.faculty||!p.department||!p.level)return{error:"Complete your name, faculty, department and level."};if(!/^\+?[0-9 ]{10,16}$/.test(p.phone))return{error:"Enter a valid phone number."};return p}
 function auth(req,res,next){try{const h=req.headers.authorization||"";const token=h.startsWith("Bearer ")?h.slice(7):"";req.user=jwt.verify(token,JWT_SECRET);next()}catch{return res.status(401).json({error:"Please sign in to continue."})}}
 function admin(req,res,next){if(req.user?.role!=="admin")return res.status(403).json({error:"Administrator access required."});next()}
 
@@ -140,7 +142,8 @@ async function settleFlutterwaveReference(reference,transactionId){
 const safe=(s,max=180)=>typeof s==="string"?s.trim().slice(0,max):"";
 installMobilityRoutes(app,{pool,auth,admin,safe});
 app.get("/healthz",async(_req,res)=>{try{await pool.query("SELECT 1");res.json({ok:true,service:"TOBI WORLD WIDE CAMPUS API"})}catch{res.status(503).json({ok:false})}});
-app.post("/api/auth/register",async(_req,res)=>res.status(403).json({error:"Student registration is not open yet."}));
+app.post("/api/auth/register",async(req,res)=>{try{const p=profileFields(req.body),email=safe(req.body.email,180).toLowerCase(),password=String(req.body.password||"");if(p.error)return res.status(400).json({error:p.error});if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return res.status(400).json({error:"Enter a valid email address."});if(password.length<10||password.length>200)return res.status(400).json({error:"Choose a password between 10 and 200 characters."});const passwordHash=await bcrypt.hash(password,12);const q=await pool.query("INSERT INTO users(email,password_hash,full_name,faculty,department,level,role,phone,matric_no,gender,residence,destination) VALUES($1,$2,$3,$4,$5,$6,'student',$7,$8,$9,$10,$11) RETURNING *",[email,passwordHash,p.fullName,p.faculty,p.department,p.level,p.phone,p.matricNo,p.gender,p.residence,p.destination]);const user=cleanUser(q.rows[0]),token=jwt.sign({id:user.id,email:user.email,role:user.role},JWT_SECRET,{expiresIn:"7d"});res.status(201).json({token,user,message:"Account created."})}catch(e){if(e.code==="23505")return res.status(409).json({error:"An account with this email already exists. Please sign in instead."});console.error("Registration failed",e);res.status(500).json({error:"Account creation is temporarily unavailable."})}});
+app.patch("/api/auth/me",auth,async(req,res)=>{const p=profileFields(req.body);if(p.error)return res.status(400).json({error:p.error});const q=await pool.query("UPDATE users SET full_name=$1,faculty=$2,department=$3,level=$4,phone=$5,matric_no=$6,gender=$7,residence=$8,destination=$9 WHERE id=$10 RETURNING *",[p.fullName,p.faculty,p.department,p.level,p.phone,p.matricNo,p.gender,p.residence,p.destination,req.user.id]);if(!q.rowCount)return res.status(401).json({error:"Account not found."});res.json({user:cleanUser(q.rows[0]),message:"Profile saved."})});
 app.post("/api/auth/login",async(req,res)=>{try{const email=safe(req.body.email,180).toLowerCase(),password=String(req.body.password||"");const q=await pool.query("SELECT * FROM users WHERE email=$1",[email]);if(!q.rowCount||!await bcrypt.compare(password,q.rows[0].password_hash))return res.status(401).json({error:"Email or password is incorrect."});const user=cleanUser(q.rows[0]),token=jwt.sign({id:user.id,email:user.email,role:user.role},JWT_SECRET,{expiresIn:"7d"});res.json({token,user})}catch{res.status(500).json({error:"Sign-in is temporarily unavailable."})}});
 
 const adminResetLimiter=rateLimit({windowMs:15*60*1000,limit:5,standardHeaders:true,legacyHeaders:false});
@@ -358,7 +361,7 @@ app.get("/api/admin/control-room",auth,admin,async(_req,res)=>{
  const n=q=>q.rows[0].n;
  res.json({users:n(users),resources:n(resources),announcements:n(announcements),opportunities:n(opportunities),providers:n(providers),pendingProviders:n(pendingProviders),trips:n(trips),rooms:n(rooms),bookings:n(bookings),paidBookings:n(paidBookings),pendingPayments:n(pendingPayments),openDelayReports:n(delayReports),tutorQuestions:n(tutorQuestions),openFeatureRequests:n(requests)});
 });
-app.get("/api/admin/users",auth,admin,async(_req,res)=>{const r=await pool.query("SELECT id,full_name,email,faculty,department,level,role,created_at FROM users ORDER BY created_at DESC LIMIT 150");res.json({users:r.rows})});
+app.get("/api/admin/users",auth,admin,async(_req,res)=>{const r=await pool.query("SELECT id,full_name,email,phone,matric_no,faculty,department,level,role,created_at FROM users ORDER BY created_at DESC LIMIT 150");res.json({users:r.rows})});
 app.get("/api/admin/feature-requests",auth,admin,async(_req,res)=>{const r=await pool.query("SELECT id,request_text,feature_title,implementation_plan,acceptance_criteria,status,created_at,updated_at FROM admin_feature_requests ORDER BY created_at DESC LIMIT 100");res.json({requests:r.rows})});
 app.patch("/api/admin/feature-requests/:id/status",auth,admin,async(req,res)=>{const status=safe(req.body.status,20);if(!["approved","in_progress","completed","rejected"].includes(status))return res.status(400).json({error:"Choose a valid feature request status."});const r=await pool.query("UPDATE admin_feature_requests SET status=$1,updated_at=now() WHERE id=$2 RETURNING id,status",[status,req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Feature request not found."});res.json({request:r.rows[0]})});
 app.post("/api/admin/assistant",auth,admin,async(req,res)=>{
